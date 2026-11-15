@@ -1,5 +1,5 @@
-﻿# Fly.io production configuration with persistent volume for SQLite
-app = "telecall-crm"
+# Fly.io production configuration with persistent volume for SQLite
+app = "squarefeet-crm"
 primary_region = "iad"
 
 [build]

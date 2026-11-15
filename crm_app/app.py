@@ -26,7 +26,7 @@ def main():
     default_port = int(os.environ.get("PORT", "8050"))
     default_host = os.environ.get("HOST", "0.0.0.0")
 
-    parser = argparse.ArgumentParser(description="Launch TeleCall CRM Web Application")
+    parser = argparse.ArgumentParser(description="Launch SquareFeet CRM Web Application")
     parser.add_argument("--port", type=int, default=default_port, help=f"Port to run the CRM server on (default: {default_port})")
     parser.add_argument("--host", type=str, default=default_host, help=f"Host interface to bind to (default: {default_host})")
     parser.add_argument("--no-browser", action="store_true", help="Do not automatically open the browser on launch")
@@ -44,7 +44,7 @@ def main():
     local_url = f"http://localhost:{args.port}"
 
     print("=" * 64)
-    print("   [+] TELECALL CRM - SALES & CALLING PORTAL")
+    print("   [+] SQUAREFEET CRM - REAL ESTATE LEADS & CALLING PORTAL")
     print("=" * 64)
     print(f" * Server Binding     : {args.host}:{args.port}")
     print(f" * Local PC URL       : {local_url}")

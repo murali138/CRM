@@ -1,6 +1,6 @@
-# 📞 TeleCall CRM — Simple Sales & Telecalling Portal
+# 🏢 SquareFeet CRM — Real Estate Leads & Telecalling Portal
 
-A streamlined, high-speed Telecalling & Lead Management CRM built with Python and a modern Single-Page Application (SPA) web frontend. Zero external pip or npm dependencies required.
+A streamlined, high-speed Real Estate & Telecalling CRM built with Python and a modern Single-Page Application (SPA) web frontend. Zero external pip or npm dependencies required.
 
 ---
 

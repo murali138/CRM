@@ -7,7 +7,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <title>TeleCall CRM — Lead & Calling Portal</title>
+  <title>SquareFeet CRM — Real Estate Leads & Telecalling Portal</title>
   <link rel="stylesheet" href="/css/styles.css">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -23,11 +23,18 @@
       <div class="login-brand">
         <div class="login-icon">
           <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"></path>
+            <rect x="4" y="2" width="16" height="20" rx="2" ry="2"></rect>
+            <path d="M9 22v-4h6v4"></path>
+            <line x1="8" y1="6" x2="10" y2="6"></line>
+            <line x1="14" y1="6" x2="16" y2="6"></line>
+            <line x1="8" y1="10" x2="10" y2="10"></line>
+            <line x1="14" y1="10" x2="16" y2="10"></line>
+            <line x1="8" y1="14" x2="10" y2="14"></line>
+            <line x1="14" y1="14" x2="16" y2="14"></line>
           </svg>
         </div>
-        <h2>TeleCall <span>CRM</span></h2>
-        <p>Sales, Leads & Telecalling Management Portal</p>
+        <h2>SquareFeet <span>CRM</span></h2>
+        <p>Real Estate Leads & Telecalling Portal</p>
       </div>
 
       <form id="loginForm" onsubmit="handleLogin(event)">
@@ -51,10 +58,10 @@
             👑 Superuser / Admin
           </button>
           <button type="button" class="chip-agent" onclick="quickLogin('agent1', 'agent123')">
-            🎧 Agent 1 (Priya)
+            🏢 Agent 1 (Priya - Real Estate)
           </button>
           <button type="button" class="chip-agent" onclick="quickLogin('agent2', 'agent123')">
-            🎧 Agent 2 (Rahul)
+            🏡 Agent 2 (Rahul - Property Desk)
           </button>
         </div>
       </div>
@@ -69,12 +76,17 @@
     <aside class="sidebar">
       <div class="sidebar-brand">
         <div class="brand-icon">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-            <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"></path>
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="4" y="2" width="16" height="20" rx="2" ry="2"></rect>
+            <path d="M9 22v-4h6v4"></path>
+            <line x1="8" y1="6" x2="10" y2="6"></line>
+            <line x1="14" y1="6" x2="16" y2="6"></line>
+            <line x1="8" y1="10" x2="10" y2="10"></line>
+            <line x1="14" y1="10" x2="16" y2="10"></line>
           </svg>
         </div>
         <div class="brand-text">
-          <h2>TeleCall<span>CRM</span></h2>
+          <h2>SquareFeet<span>CRM</span></h2>
           <span class="brand-badge" id="userRoleBadge">ROLE</span>
         </div>
       </div>
@@ -107,7 +119,7 @@
       </nav>
 
       <div class="sidebar-footer">
-        <a href="/telecall-crm.apk" download="telecall-crm.apk" class="btn-download-apk" style="display: flex; align-items: center; justify-content: center; gap: 8px; margin-bottom: 12px; padding: 10px 14px; background: rgba(16, 185, 129, 0.15); border: 1px solid rgba(16, 185, 129, 0.35); border-radius: var(--radius-md); color: #6ee7b7; text-decoration: none; font-size: 0.8rem; font-weight: 700; transition: all 0.2s ease;">
+        <a href="/squarefeet-crm.apk" download="squarefeet-crm.apk" class="btn-download-apk" style="display: flex; align-items: center; justify-content: center; gap: 8px; margin-bottom: 12px; padding: 10px 14px; background: rgba(16, 185, 129, 0.15); border: 1px solid rgba(16, 185, 129, 0.35); border-radius: var(--radius-md); color: #6ee7b7; text-decoration: none; font-size: 0.8rem; font-weight: 700; transition: all 0.2s ease;">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
           <span>Download Android APK</span>
         </a>
@@ -132,12 +144,15 @@
           <!-- MOBILE BRAND BAR (Visible on mobile <= 768px) -->
           <div class="mobile-brand-bar">
             <div class="mobile-brand-icon">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
-                <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"></path>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="4" y="2" width="16" height="20" rx="2" ry="2"></rect>
+                <path d="M9 22v-4h6v4"></path>
+                <line x1="8" y1="6" x2="10" y2="6"></line>
+                <line x1="14" y1="6" x2="16" y2="6"></line>
               </svg>
             </div>
             <div class="mobile-brand-info">
-              <span class="mobile-app-title">TeleCall<strong>CRM</strong></span>
+              <span class="mobile-app-title">SquareFeet<strong>CRM</strong></span>
               <span class="mobile-role-pill" id="mobileRolePill">ROLE</span>
             </div>
           </div>
@@ -149,7 +164,7 @@
         </div>
 
         <div class="topbar-right">
-          <a href="/telecall-crm.apk" download="telecall-crm.apk" class="btn btn-sm btn-outline desktop-only" style="border-color: rgba(16, 185, 129, 0.5); color: #6ee7b7; display: flex; align-items: center; gap: 6px;" title="Download Android APK">
+          <a href="/squarefeet-crm.apk" download="squarefeet-crm.apk" class="btn btn-sm btn-outline desktop-only" style="border-color: rgba(16, 185, 129, 0.5); color: #6ee7b7; display: flex; align-items: center; gap: 6px;" title="Download Android APK">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
             <span>📱 Download APK</span>
           </a>
@@ -658,7 +673,7 @@
       </div>
       <div style="padding: 10px 0;">
         <p class="text-muted" style="font-size: 0.85rem; margin-bottom: 14px;">
-          Configure the IP address or URL of the computer running the TeleCall CRM server.
+          Configure the IP address or URL of the computer running the SquareFeet CRM server.
         </p>
         <div class="form-group">
           <label>CRM Server URL</label>

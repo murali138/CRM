@@ -1,9 +1,10 @@
-﻿@echo off
+@echo off
+where git >nul 2>nul || set "PATH=%LOCALAPPDATA%\Microsoft\WinGet\Packages\Git.MinGit_Microsoft.Winget.Source_8wekyb3d8bbwe\cmd;%PATH%"
 echo ================================================================
-echo    Push TeleCall CRM to GitHub (For Free Render.com Hosting)
+echo    Push SquareFeet CRM to GitHub (For Free Render.com Hosting)
 echo ================================================================
 echo.
-set /p REPO_URL="Enter your GitHub repository URL (e.g. https://github.com/your-name/telecall-crm.git): "
+set /p REPO_URL="Enter your GitHub repository URL (e.g. https://github.com/your-name/squarefeet-crm.git): "
 if "%REPO_URL%"=="" (
     echo [!] No URL entered. Exiting.
     pause

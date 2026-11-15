@@ -1,6 +1,6 @@
-﻿# Production Deployment Guide: Free & Open-Source Cloud Hosting
+# Production Deployment Guide: Free & Open-Source Cloud Hosting
 
-This guide provides simple, step-by-step instructions to deploy **TeleCall CRM** to production for **free**, with automatic HTTPS encryption, global 24/7 access, and persistent database storage.
+This guide provides simple, step-by-step instructions to deploy **SquareFeet CRM** to production for **free**, with automatic HTTPS encryption, global 24/7 access, and persistent database storage.
 
 ---
 
@@ -15,7 +15,7 @@ Render offers a **Free Web Service** tier with free automatic SSL certificates (
    git add .
    git commit -m "Initial commit for production"
    git branch -M main
-   git remote add origin https://github.com/<your-username>/telecall-crm.git
+   git remote add origin https://github.com/<your-username>/squarefeet-crm.git
    git push -u origin main
    ```
 
@@ -29,7 +29,7 @@ Render offers a **Free Web Service** tier with free automatic SSL certificates (
      - **Start Command**: `python -u crm_app/app.py --no-browser`
      - **Health Check**: `/api/health`
    - Click **Apply**.
-   - In 2 minutes, your CRM is live at: `https://telecall-crm.onrender.com` (or your chosen name)!
+   - In 2 minutes, your CRM is live at: `https://squarefeet-crm.onrender.com` (or your chosen name)!
 
 ---
 
@@ -86,12 +86,12 @@ Caddy automatically provisions and renews free Let's Encrypt SSL certificates.
 
 ## 📱 Connecting Your Android APK to Production
 
-Once your CRM is live on the public internet (e.g. `https://telecall-crm.onrender.com`):
+Once your CRM is live on the public internet (e.g. `https://squarefeet-crm.onrender.com`):
 
 ### In-App 1-Click Update:
-1. Open the **TeleCall CRM** Android APK on any smartphone.
+1. Open the **SquareFeet CRM** Android APK on any smartphone.
 2. Tap the **⚙️** icon in the top header.
-3. Enter your production URL (e.g. `https://telecall-crm.onrender.com`).
+3. Enter your production URL (e.g. `https://squarefeet-crm.onrender.com`).
 4. Tap **Save & Connect**. The app will connect to your live production cloud server!
 
 ### Or Rebuild APK with Production Default:

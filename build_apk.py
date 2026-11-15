@@ -1,5 +1,5 @@
 """
-Automated Android APK Builder for TeleCall CRM.
+Automated Android APK Builder for SquareFeet CRM.
 Uses the installed Android SDK build-tools (aapt2, d8, zipalign, apksigner)
 and Android Studio JBR (javac, keytool) to build a signed, installable APK.
 """
@@ -28,8 +28,10 @@ APKSIGNER = os.path.join(BUILD_TOOLS, "apksigner.bat")
 ROOT_DIR = os.path.abspath(os.path.dirname(__file__))
 BUILD_DIR = os.path.join(ROOT_DIR, "apk_build")
 STATIC_DIR = os.path.join(ROOT_DIR, "crm_app", "static")
-OUTPUT_APK = os.path.join(ROOT_DIR, "telecall-crm.apk")
-STATIC_APK = os.path.join(STATIC_DIR, "telecall-crm.apk")
+OUTPUT_APK = os.path.join(ROOT_DIR, "squarefeet-crm.apk")
+STATIC_APK = os.path.join(STATIC_DIR, "squarefeet-crm.apk")
+LEGACY_OUTPUT_APK = os.path.join(ROOT_DIR, "telecall-crm.apk")
+LEGACY_STATIC_APK = os.path.join(STATIC_DIR, "telecall-crm.apk")
 
 BUILD_ENV = os.environ.copy()
 BUILD_ENV["JAVA_HOME"] = JAVA_HOME
@@ -52,7 +54,7 @@ def prepare_directories():
         shutil.rmtree(BUILD_DIR)
     os.makedirs(os.path.join(BUILD_DIR, "res", "values"), exist_ok=True)
     os.makedirs(os.path.join(BUILD_DIR, "res", "drawable"), exist_ok=True)
-    os.makedirs(os.path.join(BUILD_DIR, "src", "com", "telecall", "crm"), exist_ok=True)
+    os.makedirs(os.path.join(BUILD_DIR, "src", "com", "squarefeet", "crm"), exist_ok=True)
     os.makedirs(os.path.join(BUILD_DIR, "assets", "www"), exist_ok=True)
     os.makedirs(os.path.join(BUILD_DIR, "bin"), exist_ok=True)
 
@@ -63,15 +65,15 @@ def copy_assets():
         d = os.path.join(BUILD_DIR, "assets", "www", item)
         if os.path.isdir(s):
             shutil.copytree(s, d)
-        elif item != "telecall-crm.apk":
+        elif item not in ("telecall-crm.apk", "squarefeet-crm.apk"):
             shutil.copy2(s, d)
 
 def create_manifest():
     manifest_content = """<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.telecall.crm"
-    android:versionCode="2"
-    android:versionName="1.1">
+    package="com.squarefeet.crm"
+    android:versionCode="3"
+    android:versionName="2.0">
 
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="35" />
 
@@ -114,34 +116,40 @@ def create_manifest():
 def create_resources():
     strings_xml = """<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">TeleCall CRM</string>
+    <string name="app_name">SquareFeet CRM</string>
 </resources>
 """
     with open(os.path.join(BUILD_DIR, "res", "values", "strings.xml"), "w", encoding="utf-8") as f:
         f.write(strings_xml)
 
-    # Minimal vector launcher icon
+    # Real estate property / square feet launcher icon
     icon_xml = """<vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
     <path
-        android:fillColor="#10B981"
+        android:fillColor="#0D9488"
         android:pathData="M0,0h108v108h-108z"/>
+    <!-- Building base -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M34,42c0,-4.4 3.6,-8 8,-8h24c4.4,0 8,3.6 8,8v24c0,4.4 -3.6,8 -8,8H42c-4.4,0 -8,-3.6 -8,-8V42z"/>
+        android:pathData="M28,26h52c2.2,0 4,1.8 4,4v56c0,2.2 -1.8,4 -4,4H28c-2.2,0 -4,-1.8 -4,-4V30c0,-2.2 1.8,-4 4,-4z"/>
+    <!-- Windows grid representing Square Feet units -->
     <path
-        android:fillColor="#10B981"
-        android:pathData="M60.5,58.5c-1.5,1.5 -3.5,2.4 -5.5,2.4 -4.4,0 -8,-3.6 -8,-8 0,-2 0.9,-4 2.4,-5.5l1.6,1.6c-1,1 -1.7,2.4 -1.7,3.9 0,3.1 2.5,5.6 5.6,5.6 1.5,0 2.9,-0.7 3.9,-1.7l1.7,1.7z"/>
+        android:fillColor="#0D9488"
+        android:pathData="M34,36h16v12h-16z M58,36h16v12h-16z M34,54h16v12h-16z M58,54h16v12h-16z M46,72h16v18h-16z"/>
+    <!-- Roof peak accent -->
+    <path
+        android:fillColor="#34D399"
+        android:pathData="M54,14L86,28H22z"/>
 </vector>
 """
     with open(os.path.join(BUILD_DIR, "res", "drawable", "ic_launcher.xml"), "w", encoding="utf-8") as f:
         f.write(icon_xml)
 
 def create_java_source():
-    java_code = """package com.telecall.crm;
+    java_code = """package com.squarefeet.crm;
 
 import android.app.Activity;
 import android.app.AlertDialog;
@@ -183,7 +191,13 @@ public class MainActivity extends Activity {
             getWindow().setStatusBarColor(android.graphics.Color.parseColor("#0a0d14"));
         }
 
-        prefs = getSharedPreferences("telecall_prefs", Context.MODE_PRIVATE);
+        prefs = getSharedPreferences("squarefeet_prefs", Context.MODE_PRIVATE);
+        if (!prefs.contains(PREF_SERVER_URL)) {
+            SharedPreferences legacy = getSharedPreferences("telecall_prefs", Context.MODE_PRIVATE);
+            if (legacy.contains(PREF_SERVER_URL)) {
+                prefs.edit().putString(PREF_SERVER_URL, legacy.getString(PREF_SERVER_URL, DEFAULT_SERVER_URL)).apply();
+            }
+        }
 
         FrameLayout rootLayout = new FrameLayout(this);
         rootLayout.setFitsSystemWindows(true);
@@ -353,7 +367,7 @@ public class MainActivity extends Activity {
     }
 }
 """
-    java_file = os.path.join(BUILD_DIR, "src", "com", "telecall", "crm", "MainActivity.java")
+    java_file = os.path.join(BUILD_DIR, "src", "com", "squarefeet", "crm", "MainActivity.java")
     with open(java_file, "w", encoding="utf-8") as f:
         f.write(java_code)
 
@@ -451,15 +465,18 @@ def build_apk():
         f'--out "{OUTPUT_APK}" "{aligned_apk}"'
     )
 
-    # Also copy to static web folder for 1-click in-browser download
+    # Copy to static web folder and legacy alias for 1-click in-browser download
     shutil.copy2(OUTPUT_APK, STATIC_APK)
+    shutil.copy2(OUTPUT_APK, LEGACY_OUTPUT_APK)
+    shutil.copy2(OUTPUT_APK, LEGACY_STATIC_APK)
     
     apk_size = os.path.getsize(OUTPUT_APK) / 1024
     print("=" * 64)
-    print(f" SUCCESS! Android APK generated successfully!")
+    print(f" SUCCESS! SquareFeet CRM Android APK generated successfully!")
     print(f" Output Location   : {OUTPUT_APK}")
-    print(f" Web Download URL  : http://localhost:8050/telecall-crm.apk")
-    print(f" Mobile Wi-Fi URL  : http://192.168.1.11:8050/telecall-crm.apk")
+    print(f" Web Download URL  : http://localhost:8050/squarefeet-crm.apk")
+    print(f" Mobile Wi-Fi URL  : http://192.168.1.11:8050/squarefeet-crm.apk")
+    print(f" Legacy Alias URL  : http://localhost:8050/telecall-crm.apk")
     print(f" Package File Size : {apk_size:.1f} KB")
     print("=" * 64)
 

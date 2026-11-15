@@ -1,11 +1,11 @@
-﻿version: '3.8'
+version: '3.8'
 
 services:
-  telecall-crm:
+  squarefeet-crm:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: telecall-crm
+    container_name: squarefeet-crm
     restart: unless-stopped
     ports:
       - "8050:8050"

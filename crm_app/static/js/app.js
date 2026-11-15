@@ -1,10 +1,10 @@
 /**
- * TeleCall CRM — Frontend Application Client
- * Telecalling, One-Tap Calling, Status Updates & Follow-up Scheduling
+ * SquareFeet CRM — Frontend Application Client
+ * Real Estate Leads, Telecalling, One-Tap Calling & Follow-up Scheduling
  */
 
 const state = {
-  token: localStorage.getItem("telecall_token") || "",
+  token: localStorage.getItem("squarefeet_token") || localStorage.getItem("telecall_token") || "",
   currentUser: null,
   activeTab: "telecalling",
   callStatusFilter: "",
@@ -42,6 +42,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 function showLogin() {
   state.token = "";
   state.currentUser = null;
+  localStorage.removeItem("squarefeet_token");
   localStorage.removeItem("telecall_token");
   document.getElementById("loginOverlay").classList.remove("hidden");
   document.getElementById("appContainer").classList.add("hidden");
@@ -167,6 +168,7 @@ async function handleLogin(e) {
 
     state.token = res.token;
     state.currentUser = res.user;
+    localStorage.setItem("squarefeet_token", res.token);
     localStorage.setItem("telecall_token", res.token);
     showToast(`Welcome back, ${res.user.full_name}!`, "success");
     showApp();
@@ -187,6 +189,7 @@ async function quickLogin(username, password) {
 
     state.token = res.token;
     state.currentUser = res.user;
+    localStorage.setItem("squarefeet_token", res.token);
     localStorage.setItem("telecall_token", res.token);
     showToast(`Welcome back, ${res.user.full_name}!`, "success");
     showApp();
@@ -207,6 +210,7 @@ async function handleLogout() {
   }
   state.token = "";
   state.currentUser = null;
+  localStorage.removeItem("squarefeet_token");
   localStorage.removeItem("telecall_token");
   showToast("Logged out successfully.", "info");
   showLogin();
@@ -1031,7 +1035,7 @@ function openServerConfig() {
 
   const input = document.getElementById("configServerUrlInput");
   if (input) {
-    input.value = localStorage.getItem("telecall_server_url") || window.location.origin;
+    input.value = localStorage.getItem("squarefeet_server_url") || localStorage.getItem("telecall_server_url") || window.location.origin;
   }
   openModal("serverConfigModal");
 }
@@ -1048,6 +1052,7 @@ function saveServerUrlConfig() {
   if (!url.startsWith("http://") && !url.startsWith("https://")) {
     url = "http://" + url;
   }
+  localStorage.setItem("squarefeet_server_url", url);
   localStorage.setItem("telecall_server_url", url);
   closeModal("serverConfigModal");
   showToast(`Saved. Connecting to ${url}...`, "info");

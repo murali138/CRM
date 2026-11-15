@@ -13,6 +13,7 @@ from .database import get_db_path, reset_database, init_db
 from .repository import CRMRepository
 
 STATIC_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "static"))
+SimpleHTTPRequestHandler.extensions_map['.apk'] = 'application/vnd.android.package-archive'
 
 class CRMRequestHandler(SimpleHTTPRequestHandler):
     repo: CRMRepository = None
@@ -86,7 +87,13 @@ class CRMRequestHandler(SimpleHTTPRequestHandler):
         q = {k: v[0] for k, v in query.items()}
 
         if not path.startswith("/api/"):
-            local_path = os.path.join(STATIC_DIR, path.lstrip("/"))
+            # Support both /squarefeet-crm.apk and /telecall-crm.apk
+            if path in ("/squarefeet-crm.apk", "/telecall-crm.apk"):
+                for apk_name in ("squarefeet-crm.apk", "telecall-crm.apk"):
+                    if os.path.exists(os.path.join(STATIC_DIR, apk_name)):
+                        self.path = "/" + apk_name
+                        break
+            local_path = os.path.join(STATIC_DIR, self.path.lstrip("/"))
             if not os.path.exists(local_path) and "." not in path:
                 self.path = "/index.html"
             return super().do_GET()
@@ -96,7 +103,7 @@ class CRMRequestHandler(SimpleHTTPRequestHandler):
 
             # HEALTHCHECK (For Docker & Cloud Platforms)
             if path in ("/api/health", "/health"):
-                return self._send_json(200, {"status": "ok", "service": "telecall-crm"})
+                return self._send_json(200, {"status": "ok", "service": "squarefeet-crm"})
 
             # AUTH: Check current user session
             if path == "/api/auth/me":

@@ -184,21 +184,21 @@ def seed_data(conn: sqlite3.Connection) -> None:
     # 1. Users (Admin + Agents)
     users = [
         ("admin", hash_password("admin123"), "Super Administrator", "admin"),
-        ("agent1", hash_password("agent123"), "Priya Sharma (Sales Agent)", "agent"),
-        ("agent2", hash_password("agent123"), "Rahul Verma (Telecaller)", "agent"),
+        ("agent1", hash_password("agent123"), "Priya Sharma (Real Estate Consultant)", "agent"),
+        ("agent2", hash_password("agent123"), "Rahul Verma (Property Desk)", "agent"),
     ]
     cursor.executemany("""
         INSERT INTO users (username, password_hash, full_name, role)
         VALUES (?, ?, ?, ?)
     """, users)
 
-    # 2. Companies
+    # 2. Companies / Real Estate Developments
     companies = [
-        ("Sun Enterprises", "Retail & Distribution", "https://sunenterprises.in", "+91 98765 43210", "contact@sunenterprises.in", "45 Commercial St, Bangalore", 15000000.0, 45),
-        ("Roy Logistics Ltd", "Supply Chain", "https://roylogistics.com", "+91 98111 22334", "info@roylogistics.com", "12 Transport Nagar, Delhi", 28000000.0, 110),
-        ("Malhotra Textiles", "Manufacturing", "https://malhotratex.in", "+91 99222 33445", "sales@malhotratex.in", "78 Industrial Area, Mumbai", 40000000.0, 180),
-        ("Zenith Healthcare", "Healthcare", "https://zenithhealth.org", "+91 96444 55667", "ops@zenithhealth.org", "300 Medical Park, Chennai", 35000000.0, 95),
-        ("TechNova Labs", "Information Technology", "https://technova.co", "+91 95555 66778", "hello@technova.co", "10 IT Expressway, Hyderabad", 22000000.0, 60),
+        ("Prestige Square Properties", "Residential High-Rise", "https://prestigesquare.in", "+91 98765 43210", "sales@prestigesquare.in", "Outer Ring Road, Bangalore", 50000000.0, 120),
+        ("Green Valley Villas", "Gated Villa Community", "https://greenvalleyvillas.com", "+91 98111 22334", "info@greenvalleyvillas.com", "Airport Highway, Delhi NCR", 75000000.0, 85),
+        ("Emerald Heights Residency", "Luxury Apartments", "https://emeraldheights.in", "+91 99222 33445", "enquiry@emeraldheights.in", "Bandra Kurla Complex, Mumbai", 120000000.0, 200),
+        ("Skyline Urban Spaces", "Commercial & Retail", "https://skylineurban.org", "+91 96444 55667", "leasing@skylineurban.org", "Anna Salai, Chennai", 65000000.0, 90),
+        ("TechPark Square Commercial", "IT Office Parks", "https://techparksquare.co", "+91 95555 66778", "contact@techparksquare.co", "HITEC City, Hyderabad", 85000000.0, 110),
     ]
     cursor.executemany("""
         INSERT INTO companies (name, industry, website, phone, email, address, annual_revenue, employee_count)
@@ -207,11 +207,11 @@ def seed_data(conn: sqlite3.Connection) -> None:
 
     # 3. Contacts
     contacts = [
-        ("Ramesh", "Kumar", 1, "ramesh.k@sunenterprises.in", "+91 98765 43210", "Managing Director", "Active", "Interested in inventory management software."),
-        ("Ananya", "Roy", 2, "ananya.roy@roylogistics.com", "+91 98111 22334", "Operations Head", "Active", "Requested live walkthrough of shipment tracker."),
-        ("Vikram", "Malhotra", 3, "vikram@malhotratex.in", "+91 99222 33445", "Procurement Manager", "Active", "Wants pricing for 50 employee licenses."),
-        ("Pooja", "Hegde", 4, "pooja.h@zenithhealth.org", "+91 96444 55667", "Clinic Director", "Active", "Needs HIPAA-compliant appointment reminders."),
-        ("Karthik", "Srinivasan", 5, "karthik.s@technova.co", "+91 95555 66778", "VP Technology", "Active", "Evaluating API integrations for cloud pipeline."),
+        ("Ramesh", "Kumar", 1, "ramesh.k@prestigesquare.in", "+91 98765 43210", "Prospective Buyer", "Active", "Inquired about 1650 sq.ft 3BHK flat in Bangalore."),
+        ("Ananya", "Roy", 2, "ananya.roy@greenvalley.com", "+91 98111 22334", "Prospective Buyer", "Active", "Interested in 2400 sq.ft villa plot on Airport Road."),
+        ("Vikram", "Malhotra", 3, "vikram@malhotragroup.in", "+91 99222 33445", "High Net-Worth Investor", "Active", "Looking for 3200 sq.ft luxury penthouse in BKC."),
+        ("Pooja", "Hegde", 4, "pooja.h@zenithhealth.org", "+91 96444 55667", "Commercial Lessee", "Active", "Needs 4500 sq.ft clinic space with dedicated parking."),
+        ("Karthik", "Srinivasan", 5, "karthik.s@technova.co", "+91 95555 66778", "Property Investor", "Active", "Evaluating 1150 sq.ft 2BHK units for rental yields."),
     ]
     cursor.executemany("""
         INSERT INTO contacts (first_name, last_name, company_id, email, phone, title, status, notes)
@@ -221,14 +221,14 @@ def seed_data(conn: sqlite3.Connection) -> None:
     # 4. Leads (With Phone, Email, Assigned Agent, Call Status & Follow-ups)
     # Agent 1 (ID 2), Agent 2 (ID 3)
     leads = [
-        ("Ramesh Kumar", "+91 98765 43210", "ramesh.k@gmail.com", "Sun Enterprises", 2, "New", "", "Fresh lead entered by admin. Inbounded via pricing page.", 0, None, "Website", "High", 25000.0, 85),
-        ("Ananya Roy", "+91 98111 22334", "ananya.roy@yahoo.com", "Roy Logistics", 2, "Connected", "2026-11-16 11:00", "Answered phone. In a meeting right now, requested callback tomorrow 11 AM.", 1, "2026-11-15 10:30", "Referral", "High", 45000.0, 90),
-        ("Vikram Malhotra", "+91 99222 33445", "vikram@malhotragroup.in", "Malhotra Textiles", 2, "Interested", "2026-11-17 15:30", "Very interested in enterprise plan. Send quotation via email before call.", 2, "2026-11-15 11:15", "LinkedIn", "High", 65000.0, 95),
-        ("Suresh Patel", "+91 97333 44556", "suresh.patel@pateltrading.com", "Patel Trading Co", 2, "Not Interested", "", "Already renewed license with another vendor last month.", 1, "2026-11-14 16:45", "Cold Outreach", "Low", 12000.0, 20),
-        ("Pooja Hegde", "+91 96444 55667", "pooja.h@zenithhealth.org", "Zenith Healthcare", 3, "New", "", "Lead assigned by admin. Please call regarding clinic portal.", 0, None, "Inbound", "Medium", 30000.0, 70),
-        ("Karthik Srinivasan", "+91 95555 66778", "karthik.s@technova.co", "TechNova Labs", 3, "Connected", "2026-11-16 16:00", "Spoke briefly. Requested technical architecture PDF.", 1, "2026-11-15 12:00", "Website", "Medium", 38000.0, 75),
-        ("Meera Nair", "+91 94666 77889", "meera.nair@nairconsulting.com", "Nair HR Solutions", 3, "Interested", "2026-11-18 10:30", "Budget confirmed by finance. Schedule final contract review call.", 3, "2026-11-15 09:30", "Event", "High", 50000.0, 92),
-        ("Dinesh Verma", "+91 93777 88990", "dinesh@vermaauto.in", "Verma Automobiles", 3, "Not Interested", "", "Looking for free trial only. Not interested in paid tier.", 1, "2026-11-13 14:20", "Cold Outreach", "Low", 8000.0, 15),
+        ("Ramesh Kumar", "+91 98765 43210", "ramesh.k@gmail.com", "Prestige Square 3BHK", 2, "New", "", "Fresh lead entered by admin. Inbounded for 1650 sq.ft 3BHK apartment inquiry.", 0, None, "Website", "High", 25000.0, 85),
+        ("Ananya Roy", "+91 98111 22334", "ananya.roy@yahoo.com", "Green Valley Villa Plot", 2, "Connected", "2026-11-16 11:00", "Answered phone. Looking for 2400 sq.ft east-facing villa plot. Requested callback tomorrow 11 AM.", 1, "2026-11-15 10:30", "Referral", "High", 45000.0, 90),
+        ("Vikram Malhotra", "+91 99222 33445", "vikram@malhotragroup.in", "Emerald Heights 4BHK Penthouse", 2, "Interested", "2026-11-17 15:30", "Interested in 3200 sq.ft luxury penthouse with terrace garden. Send floor plan and pricing brochure before call.", 2, "2026-11-15 11:15", "Property Expo", "High", 65000.0, 95),
+        ("Suresh Patel", "+91 97333 44556", "suresh.patel@pateltrading.com", "Skyline Urban Retail", 2, "Not Interested", "", "Looking for ground floor retail space under 400 sq.ft only. Current units are 800+ sq.ft.", 1, "2026-11-14 16:45", "Cold Outreach", "Low", 12000.0, 20),
+        ("Pooja Hegde", "+91 96444 55667", "pooja.h@zenithhealth.org", "TechPark Commercial Office", 3, "New", "", "Lead assigned by admin. Inquired about 4500 sq.ft warm-shell commercial clinic space.", 0, None, "Inbound", "Medium", 30000.0, 70),
+        ("Karthik Srinivasan", "+91 95555 66778", "karthik.s@technova.co", "Prestige Square 2BHK", 3, "Connected", "2026-11-16 16:00", "Spoke briefly. Looking for 1150 sq.ft 2BHK for investment. Requested master plan PDF.", 1, "2026-11-15 12:00", "Website", "Medium", 38000.0, 75),
+        ("Meera Nair", "+91 94666 77889", "meera.nair@nairconsulting.com", "Green Valley Lakeview Villa", 3, "Interested", "2026-11-18 10:30", "Site visit scheduled for weekend. Very keen on 2800 sq.ft 4BHK duplex villa.", 3, "2026-11-15 09:30", "Direct Inquiry", "High", 50000.0, 92),
+        ("Dinesh Verma", "+91 93777 88990", "dinesh@vermaauto.in", "Emerald Heights 1BHK", 3, "Not Interested", "", "Looking for rental apartments only, not purchase.", 1, "2026-11-13 14:20", "Cold Outreach", "Low", 8000.0, 15),
     ]
     cursor.executemany("""
         INSERT INTO leads (name, phone, email, company, assigned_agent_id, status, followup_datetime, notes, call_count, last_called_at, source, priority, value, score)

@@ -4,17 +4,19 @@ echo ================================================================
 echo    Push SquareFeet CRM to GitHub (For Free Render.com Hosting)
 echo ================================================================
 echo.
-set /p REPO_URL="Enter your GitHub repository URL (e.g. https://github.com/your-name/squarefeet-crm.git): "
-if "%REPO_URL%"=="" (
-    echo [!] No URL entered. Exiting.
-    pause
-    exit /b 1
-)
+echo Target GitHub Repository: https://github.com/murali138/CRM.git
+echo.
+set REPO_URL=https://github.com/murali138/CRM.git
+set /p USER_URL="Press [ENTER] to push to above URL, or enter another repository: "
+if not "%USER_URL%"=="" set REPO_URL=%USER_URL%
 
 git remote remove origin 2>nul
 git remote add origin %REPO_URL%
 git branch -M main
-echo [*] Pushing code to GitHub...
+echo.
+echo [*] Pushing code to GitHub (%REPO_URL%)...
+echo [*] A browser sign-in window will open. Click 'Sign in with your browser' to authorize.
+echo.
 git push -u origin main
 
 if %ERRORLEVEL% EQU 0 (

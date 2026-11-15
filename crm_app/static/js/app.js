@@ -1,0 +1,1055 @@
+/**
+ * TeleCall CRM — Frontend Application Client
+ * Telecalling, One-Tap Calling, Status Updates & Follow-up Scheduling
+ */
+
+const state = {
+  token: localStorage.getItem("telecall_token") || "",
+  currentUser: null,
+  activeTab: "telecalling",
+  callStatusFilter: "",
+  searchQuery: "",
+
+  leads: [],
+  agents: [],
+  followups: [],
+  stats: {}
+};
+
+// =============================================================================
+// INITIALIZATION
+// =============================================================================
+document.addEventListener("DOMContentLoaded", async () => {
+  initTheme();
+  setupEventListeners();
+
+  if (state.token) {
+    try {
+      const res = await fetchApi("/api/auth/me");
+      if (res.authenticated && res.user) {
+        state.currentUser = res.user;
+        showApp();
+        return;
+      }
+    } catch {
+      // Token invalid or expired
+    }
+  }
+
+  showLogin();
+});
+
+function showLogin() {
+  state.token = "";
+  state.currentUser = null;
+  localStorage.removeItem("telecall_token");
+  document.getElementById("loginOverlay").classList.remove("hidden");
+  document.getElementById("appContainer").classList.add("hidden");
+}
+
+function showApp() {
+  document.getElementById("loginOverlay").classList.add("hidden");
+  document.getElementById("appContainer").classList.remove("hidden");
+
+  // User badge in topbar & sidebar
+  const u = state.currentUser;
+  const isAdmin = u.role === "admin";
+
+  document.getElementById("userDisplayName").textContent = u.full_name;
+  document.getElementById("userRoleLabel").textContent = isAdmin ? "Administrator" : "Telecaller Agent";
+  document.getElementById("userRoleBadge").textContent = u.role.toUpperCase();
+  document.getElementById("userAvatar").textContent = u.full_name ? u.full_name[0].toUpperCase() : "U";
+
+  // Toggle admin-only elements visibility
+  document.querySelectorAll(".admin-only").forEach(el => {
+    if (isAdmin) {
+      el.classList.remove("hidden");
+    } else {
+      el.classList.add("hidden");
+    }
+  });
+
+  const callingLabel = document.getElementById("navCallingLabel");
+  if (callingLabel) {
+    callingLabel.textContent = isAdmin ? "All Leads Roster" : "My Calling Queue";
+  }
+
+  const mobPill = document.getElementById("mobileRolePill");
+  if (mobPill) {
+    mobPill.textContent = isAdmin ? "ADMIN" : "AGENT";
+  }
+
+  const mobCallingLabel = document.getElementById("mobNavCallingLabel");
+  if (mobCallingLabel) {
+    mobCallingLabel.textContent = isAdmin ? "All Leads" : "Queue";
+  }
+
+  refreshAllData();
+}
+
+function setupEventListeners() {
+  // Navigation tabs (Sidebar)
+  document.querySelectorAll(".sidebar-nav .nav-item").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const tab = btn.getAttribute("data-tab");
+      if (tab) switchTab(tab);
+    });
+  });
+
+  // Global search input (Desktop)
+  const searchInput = document.getElementById("globalSearchInput");
+  if (searchInput) {
+    searchInput.addEventListener("input", (e) => {
+      state.searchQuery = e.target.value.toLowerCase().trim();
+      const mobSearch = document.getElementById("mobileSearchInput");
+      if (mobSearch) mobSearch.value = e.target.value;
+      renderCurrentTab();
+    });
+  }
+
+  // Mobile search input
+  const mobSearch = document.getElementById("mobileSearchInput");
+  if (mobSearch) {
+    mobSearch.addEventListener("input", (e) => {
+      state.searchQuery = e.target.value.toLowerCase().trim();
+      const gInput = document.getElementById("globalSearchInput");
+      if (gInput) gInput.value = e.target.value;
+      renderCurrentTab();
+    });
+  }
+
+  // Telecalling status filter pills
+  document.querySelectorAll("#telecallingStatusFilters .pill").forEach(pill => {
+    pill.addEventListener("click", () => {
+      document.querySelectorAll("#telecallingStatusFilters .pill").forEach(p => p.classList.remove("active"));
+      pill.classList.add("active");
+      state.callStatusFilter = pill.getAttribute("data-call-status");
+      renderTelecallingQueue();
+    });
+  });
+
+  // Theme Toggle
+  const themeBtn = document.getElementById("themeToggleBtn");
+  if (themeBtn) {
+    themeBtn.addEventListener("click", toggleTheme);
+  }
+
+  // Reset database button
+  const resetBtn = document.getElementById("resetDbBtn");
+  if (resetBtn) {
+    resetBtn.addEventListener("click", handleResetDatabase);
+  }
+
+  // Modal overlay click to close
+  document.querySelectorAll(".modal-overlay").forEach(overlay => {
+    overlay.addEventListener("click", (e) => {
+      if (e.target === overlay) {
+        overlay.classList.remove("open");
+      }
+    });
+  });
+}
+
+// =============================================================================
+// AUTHENTICATION
+// =============================================================================
+async function handleLogin(e) {
+  e.preventDefault();
+  const username = document.getElementById("loginUsername").value.trim();
+  const password = document.getElementById("loginPassword").value.trim();
+
+  try {
+    const res = await fetchApi("/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username, password })
+    });
+
+    state.token = res.token;
+    state.currentUser = res.user;
+    localStorage.setItem("telecall_token", res.token);
+    showToast(`Welcome back, ${res.user.full_name}!`, "success");
+    showApp();
+  } catch (err) {
+    showToast(`Login failed: ${err.message}`, "error");
+  }
+}
+
+async function quickLogin(username, password) {
+  document.getElementById("loginUsername").value = username;
+  document.getElementById("loginPassword").value = password;
+  try {
+    const res = await fetchApi("/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username, password })
+    });
+
+    state.token = res.token;
+    state.currentUser = res.user;
+    localStorage.setItem("telecall_token", res.token);
+    showToast(`Welcome back, ${res.user.full_name}!`, "success");
+    showApp();
+  } catch (err) {
+    showToast(`Login failed: ${err.message}`, "error");
+  }
+}
+
+async function handleLogout() {
+  try {
+    await fetchApi("/api/auth/logout", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token: state.token })
+    });
+  } catch {
+    // Ignore network error on logout
+  }
+  state.token = "";
+  state.currentUser = null;
+  localStorage.removeItem("telecall_token");
+  showToast("Logged out successfully.", "info");
+  showLogin();
+}
+
+// =============================================================================
+// DATA FETCHING & API HELPERS
+// =============================================================================
+async function fetchApi(url, options = {}) {
+  const headers = options.headers || {};
+  if (state.token) {
+    headers["Authorization"] = `Bearer ${state.token}`;
+  }
+  options.headers = headers;
+
+  const res = await fetch(url, options);
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ error: "Request failed" }));
+    throw new Error(err.error || `HTTP ${res.status}`);
+  }
+  return res.json();
+}
+
+async function refreshAllData() {
+  try {
+    const [leads, stats, followups, agents] = await Promise.all([
+      fetchApi("/api/telecalling/leads"),
+      fetchApi("/api/telecalling/stats"),
+      fetchApi("/api/telecalling/followups"),
+      fetchApi("/api/agents")
+    ]);
+
+    state.leads = leads;
+    state.stats = stats;
+    state.followups = followups;
+    state.agents = agents;
+
+    updateHeaderCounters();
+    populateAgentDropdowns();
+    renderCurrentTab();
+  } catch (err) {
+    console.error("Failed to load data:", err);
+    showToast("Error loading portal data.", "error");
+  }
+}
+
+function updateHeaderCounters() {
+  const countLeads = document.getElementById("navLeadsCount");
+  const countFollow = document.getElementById("navFollowupsCount");
+  if (countLeads) countLeads.textContent = state.leads.length;
+  if (countFollow) countFollow.textContent = state.followups.length;
+
+  // Mobile bottom nav badges
+  const mobLeads = document.getElementById("mobNavLeadsCount");
+  const mobFollow = document.getElementById("mobNavFollowupsCount");
+  if (mobLeads) mobLeads.textContent = state.leads.length;
+  if (mobFollow) mobFollow.textContent = state.followups.length;
+
+  const s = state.stats;
+  if (s) {
+    const setT = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+    setT("statTotalLeads", s.total_leads || 0);
+    setT("statNewLeads", s.new_leads || 0);
+    setT("statConnectedLeads", s.connected_leads || 0);
+    setT("statInterestedLeads", s.interested_leads || 0);
+    setT("statNotInterestedLeads", s.not_interested_leads || 0);
+    setT("statFollowupsScheduled", s.scheduled_followups || 0);
+  }
+}
+
+function populateAgentDropdowns() {
+  const optionsHtml = `<option value="">⚡ Auto Assign to Next Available Agent</option>` +
+    state.agents.map(a => `<option value="${a.id}">${escapeHtml(a.full_name)} (@${a.username})</option>`).join("");
+
+  const newSelect = document.getElementById("newLeadAgentSelect");
+  if (newSelect) newSelect.innerHTML = optionsHtml;
+
+  const editSelect = document.getElementById("editLeadAgentSelect");
+  if (editSelect) editSelect.innerHTML = optionsHtml;
+}
+
+// =============================================================================
+// TAB NAVIGATION
+// =============================================================================
+function switchTab(tabName) {
+  state.activeTab = tabName;
+
+  // Sidebar desktop tabs
+  document.querySelectorAll(".sidebar-nav .nav-item").forEach(item => {
+    item.classList.toggle("active", item.getAttribute("data-tab") === tabName);
+  });
+
+  // Mobile bottom nav tabs
+  document.querySelectorAll(".mobile-bottom-nav .mobile-nav-btn").forEach(item => {
+    item.classList.toggle("active", item.getAttribute("data-tab") === tabName);
+  });
+
+  document.querySelectorAll(".view-panel").forEach(panel => {
+    panel.classList.remove("active");
+  });
+
+  const targetPanel = document.getElementById("view" + capitalize(tabName));
+  if (targetPanel) {
+    targetPanel.classList.add("active");
+  }
+
+  const titles = {
+    telecalling: { title: state.currentUser?.role === 'admin' ? "All Leads Roster" : "My Calling Queue", sub: "One-tap calling, call status updates, and follow-up scheduling" },
+    followups: { title: "Scheduled Follow-ups", sub: "Leads with upcoming phone callback commitments" },
+    agents: { title: "Agents & Telecallers Roster", sub: "Agent accounts, assigned lead distribution, and call metrics" },
+    dashboard: { title: "Lead Calling Dashboard", sub: "Overview of Total Leads, Interested, Not Interested, and Scheduled Follow-ups" }
+  };
+
+  const meta = titles[tabName] || { title: capitalize(tabName), sub: "" };
+  document.getElementById("pageTitle").textContent = meta.title;
+  document.getElementById("pageSubtitle").textContent = meta.sub;
+
+  renderCurrentTab();
+}
+
+function renderCurrentTab() {
+  switch (state.activeTab) {
+    case "telecalling": renderTelecallingQueue(); break;
+    case "followups": renderFollowupsTable(); break;
+    case "agents": renderAgentsRoster(); break;
+    case "dashboard": renderExecutiveDashboard(); break;
+  }
+}
+
+function filterByCallStatus(status) {
+  state.callStatusFilter = status;
+  document.querySelectorAll("#telecallingStatusFilters .pill").forEach(p => {
+    p.classList.toggle("active", p.getAttribute("data-call-status") === status);
+  });
+  renderTelecallingQueue();
+}
+
+// =============================================================================
+// RENDER: TELECALLING QUEUE (CALLING CARDS)
+// =============================================================================
+function renderTelecallingQueue() {
+  const container = document.getElementById("callingCardsContainer");
+  if (!container) return;
+
+  let list = state.leads;
+  if (state.callStatusFilter) {
+    list = list.filter(l => l.status === state.callStatusFilter);
+  }
+  if (state.searchQuery) {
+    const q = state.searchQuery;
+    list = list.filter(l => 
+      (l.name && l.name.toLowerCase().includes(q)) ||
+      (l.phone && l.phone.toLowerCase().includes(q)) ||
+      (l.email && l.email.toLowerCase().includes(q)) ||
+      (l.company && l.company.toLowerCase().includes(q))
+    );
+  }
+
+  if (list.length === 0) {
+    container.innerHTML = `
+      <div class="card" style="text-align: center; padding: 48px 20px;">
+        <div style="font-size: 2.2rem; margin-bottom: 8px;">📭</div>
+        <h3>No Leads Found in this Queue</h3>
+        <p class="text-muted">There are no leads matching your filter. Try switching status or enter a new lead above!</p>
+      </div>
+    `;
+    return;
+  }
+
+  container.innerHTML = list.map(l => {
+    const borderCls = getBorderClass(l.status);
+    const cleanTel = cleanPhoneNumber(l.phone);
+    const hasFollowup = Boolean(l.followup_datetime);
+
+    return `
+      <div class="calling-card ${borderCls}">
+        <div class="card-top-row">
+          <div class="lead-identity">
+            <h3>
+              <span>${escapeHtml(l.name)}</span>
+              ${l.company ? `<span class="lead-company-badge">🏢 ${escapeHtml(l.company)}</span>` : ''}
+            </h3>
+          </div>
+          <div>
+            ${state.currentUser?.role === 'admin' ? `
+              <span class="lead-assigned-agent">👤 Assigned: ${escapeHtml(l.assigned_agent_name || 'Unassigned')}</span>
+            ` : ''}
+            <span class="status-badge ${l.status.toLowerCase().replace(' ', '-')}">${l.status}</span>
+          </div>
+        </div>
+
+        <!-- ONE-TAP CALL & CONTACT ROW -->
+        <div class="card-phone-action-row">
+          <div class="phone-display">
+            <span class="phone-number-text">${escapeHtml(l.phone || 'No phone')}</span>
+            ${l.phone ? `
+              <a href="tel:${cleanTel}" class="btn-onetap-dial" onclick="trackCallInitiated(${l.id})" title="Tap to call via Phone Dialer">
+                📞 Call Now
+              </a>
+            ` : ''}
+          </div>
+
+          ${l.email ? `
+            <div class="email-display">
+              <a href="mailto:${escapeHtml(l.email)}">✉️ ${escapeHtml(l.email)}</a>
+            </div>
+          ` : ''}
+
+          <div class="call-meta-stats">
+            <span>Calls: <strong>${l.call_count || 0}</strong></span>
+            ${l.last_called_at ? ` • <span>Last called: ${formatDate(l.last_called_at)}</span>` : ''}
+          </div>
+        </div>
+
+        <!-- SCHEDULED FOLLOW-UP NOTIFICATION (IF ANY) -->
+        ${hasFollowup ? `
+          <div class="card-followup-box">
+            <div>
+              <strong>📅 Scheduled Follow-up:</strong>
+              <span class="followup-time-badge">${escapeHtml(l.followup_datetime)}</span>
+            </div>
+            <button class="btn btn-sm btn-outline" onclick="openUpdateCallModal(${l.id})">Reschedule ✎</button>
+          </div>
+        ` : ''}
+
+        <!-- QUICK STATUS BUTTONS -->
+        <div class="status-action-row">
+          <span class="status-row-label">Update Status:</span>
+          <button class="btn-status-pill ${l.status === 'New' ? 'active new' : ''}" onclick="quickUpdateStatus(${l.id}, 'New')">
+            ⚪ New
+          </button>
+          <button class="btn-status-pill ${l.status === 'Connected' ? 'active connected' : ''}" onclick="openUpdateCallModal(${l.id}, 'Connected')">
+            🔵 Connected
+          </button>
+          <button class="btn-status-pill ${l.status === 'Interested' ? 'active interested' : ''}" onclick="openUpdateCallModal(${l.id}, 'Interested')">
+            🟢 Interested
+          </button>
+          <button class="btn-status-pill ${l.status === 'Not Interested' ? 'active not-interested' : ''}" onclick="quickUpdateStatus(${l.id}, 'Not Interested')">
+            🔴 Not Interested
+          </button>
+
+          <button class="btn btn-sm btn-outline" style="margin-left: auto;" onclick="openUpdateCallModal(${l.id})">
+            📅 Schedule Follow-up / Add Notes
+          </button>
+          ${state.currentUser?.role === 'admin' ? `
+            <button class="btn btn-sm btn-outline" style="border-color: #818cf8; color: #a5b4fc; margin-left: 8px;" onclick="openEditLeadModal(${l.id})" title="Admin: Edit lead name, phone, email, or agent">
+              ✎ Edit Details
+            </button>
+          ` : ''}
+        </div>
+
+        <!-- AGENT NOTES PREVIEW -->
+        ${l.notes ? `
+          <div class="card-notes-preview"><strong>Notes:</strong> ${escapeHtml(l.notes)}</div>
+        ` : ''}
+      </div>
+    `;
+  }).join("");
+}
+
+function getBorderClass(status) {
+  if (status === "Interested") return "interested-border";
+  if (status === "Connected") return "connected-border";
+  if (status === "Not Interested") return "not-interested-border";
+  return "";
+}
+
+function cleanPhoneNumber(phone) {
+  if (!phone) return "";
+  return phone.replace(/[^\d+]/g, "");
+}
+
+// =============================================================================
+// ADMIN: FAST LEAD ENTRY (WITH AUTO-ASSIGNMENT IF UNASSIGNED)
+// =============================================================================
+async function handleAdminCreateLead(e) {
+  e.preventDefault();
+  const name = document.getElementById("newLeadName").value.trim();
+  const phone = document.getElementById("newLeadPhone").value.trim();
+  const email = document.getElementById("newLeadEmail").value.trim();
+  const assignedAgentId = document.getElementById("newLeadAgentSelect").value;
+
+  try {
+    await fetchApi("/api/telecalling/leads", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name,
+        phone,
+        email,
+        assigned_agent_id: assignedAgentId ? parseInt(assignedAgentId) : null,
+        status: "New"
+      })
+    });
+
+    const msg = assignedAgentId
+      ? `Lead "${name}" added and assigned!`
+      : `Lead "${name}" added and auto-assigned to next available agent!`;
+    showToast(msg, "success");
+    document.getElementById("adminQuickLeadForm").reset();
+    await refreshAllData();
+  } catch (err) {
+    showToast(`Failed to add lead: ${err.message}`, "error");
+  }
+}
+
+// =============================================================================
+// ADMIN ONLY: EDIT LEAD DETAILS (NAME, PHONE, EMAIL, AGENT)
+// =============================================================================
+function openEditLeadModal(leadId) {
+  if (state.currentUser?.role !== 'admin') {
+    showToast("Only Admin is permitted to change lead details.", "error");
+    return;
+  }
+  const lead = state.leads.find(l => String(l.id) === String(leadId));
+  if (!lead) {
+    showToast("Lead not found.", "error");
+    return;
+  }
+
+  document.getElementById("editLeadId").value = String(lead.id);
+  document.getElementById("editLeadName").value = lead.name || "";
+  document.getElementById("editLeadPhone").value = lead.phone || "";
+  document.getElementById("editLeadEmail").value = lead.email || "";
+
+  const agentSelect = document.getElementById("editLeadAgentSelect");
+  if (agentSelect) {
+    agentSelect.value = lead.assigned_agent_id ? String(lead.assigned_agent_id) : "";
+  }
+
+  openModal("editLeadModal");
+}
+
+async function handleSaveEditLead(e) {
+  e.preventDefault();
+  if (state.currentUser?.role !== 'admin') {
+    showToast("Only Admin is permitted to change lead details.", "error");
+    return;
+  }
+
+  const leadId = document.getElementById("editLeadId").value;
+  if (!leadId) {
+    showToast("Please select a valid lead to update.", "error");
+    return;
+  }
+
+  const name = document.getElementById("editLeadName").value.trim();
+  const phone = document.getElementById("editLeadPhone").value.trim();
+  const email = document.getElementById("editLeadEmail").value.trim();
+  const agentVal = document.getElementById("editLeadAgentSelect").value;
+  const assigned_agent_id = agentVal ? parseInt(agentVal, 10) : null;
+  const auto_assign = !agentVal;
+
+  try {
+    await fetchApi(`/api/telecalling/leads/${leadId}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id: parseInt(leadId, 10),
+        name,
+        phone,
+        email,
+        assigned_agent_id,
+        auto_assign
+      })
+    });
+
+    closeModal("editLeadModal");
+    showToast(`Lead "${name}" updated successfully!`, "success");
+    await refreshAllData();
+  } catch (err) {
+    showToast(`Failed to update lead: ${err.message}`, "error");
+  }
+}
+
+// =============================================================================
+// AGENT: UPDATE CALL OUTCOME & FOLLOW-UP MODAL
+// =============================================================================
+function openUpdateCallModal(leadId, preselectedStatus = "Connected") {
+  const lead = state.leads.find(l => l.id === leadId);
+  if (!lead) return;
+
+  document.getElementById("modalCallLeadId").value = lead.id;
+  document.getElementById("modalLeadName").textContent = lead.name;
+  document.getElementById("modalLeadPhone").textContent = lead.phone || "No phone";
+  document.getElementById("modalCallTapLink").href = `tel:${cleanPhoneNumber(lead.phone)}`;
+
+  selectModalStatus(preselectedStatus || lead.status || "Connected");
+  document.getElementById("modalFollowupDateTime").value = lead.followup_datetime || "";
+  document.getElementById("modalCallNotes").value = "";
+
+  openModal("updateCallModal");
+}
+
+function selectModalStatus(status) {
+  document.getElementById("modalCallStatusVal").value = status;
+  document.querySelectorAll(".status-selector-row .status-btn").forEach(btn => {
+    btn.classList.remove("active");
+  });
+
+  if (status === "Connected") {
+    document.querySelector(".status-selector-row .connected")?.classList.add("active");
+  } else if (status === "Interested") {
+    document.querySelector(".status-selector-row .interested")?.classList.add("active");
+  } else if (status === "Not Interested") {
+    document.querySelector(".status-selector-row .not-interested")?.classList.add("active");
+  }
+}
+
+function setFollowupPreset(preset) {
+  const dtInput = document.getElementById("modalFollowupDateTime");
+  const now = new Date();
+
+  if (preset === "today_4pm") {
+    now.setHours(16, 0, 0, 0);
+  } else if (preset === "tomorrow_10am") {
+    now.setDate(now.getDate() + 1);
+    now.setHours(10, 0, 0, 0);
+  } else if (preset === "tomorrow_3pm") {
+    now.setDate(now.getDate() + 1);
+    now.setHours(15, 0, 0, 0);
+  } else if (preset === "next_mon_10am") {
+    const daysUntilMon = ((1 + 7 - now.getDay()) % 7) || 7;
+    now.setDate(now.getDate() + daysUntilMon);
+    now.setHours(10, 0, 0, 0);
+  }
+
+  // Format to YYYY-MM-DDTHH:MM for datetime-local input
+  const pad = (n) => String(n).padStart(2, '0');
+  const formatted = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
+  dtInput.value = formatted;
+}
+
+async function handleSaveCallStatus(e) {
+  e.preventDefault();
+  const leadId = document.getElementById("modalCallLeadId").value;
+  const status = document.getElementById("modalCallStatusVal").value;
+  let followup = document.getElementById("modalFollowupDateTime").value.trim();
+  const notes = document.getElementById("modalCallNotes").value.trim();
+
+  // Replace 'T' with space for readable storage
+  if (followup.includes("T")) {
+    followup = followup.replace("T", " ");
+  }
+
+  try {
+    await fetchApi(`/api/telecalling/leads/${leadId}/call-status`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        status,
+        followup_datetime: followup,
+        notes
+      })
+    });
+
+    closeModal("updateCallModal");
+    showToast(`Call status updated to "${status}"!`, "success");
+    await refreshAllData();
+  } catch (err) {
+    showToast(`Error: ${err.message}`, "error");
+  }
+}
+
+async function quickUpdateStatus(leadId, status) {
+  try {
+    await fetchApi(`/api/telecalling/leads/${leadId}/call-status`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status })
+    });
+    showToast(`Status updated to ${status}`, "success");
+    await refreshAllData();
+  } catch (err) {
+    showToast(`Failed: ${err.message}`, "error");
+  }
+}
+
+function trackCallInitiated(leadId) {
+  showToast("Initiating dialer... Remember to update call status!", "info");
+}
+
+// =============================================================================
+// RENDER: SCHEDULED FOLLOW-UPS TABLE
+// =============================================================================
+function renderFollowupsTable() {
+  const tbody = document.getElementById("followupsTableBody");
+  if (!tbody) return;
+
+  if (state.followups.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="8" class="text-muted" style="text-align: center; padding: 40px;">No upcoming follow-ups scheduled.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = state.followups.map(f => {
+    const cleanTel = cleanPhoneNumber(f.phone);
+    return `
+      <tr>
+        <td>
+          <span style="font-family: 'JetBrains Mono', monospace; font-weight: 800; color: #fbbf24;">
+            📅 ${escapeHtml(f.followup_datetime)}
+          </span>
+        </td>
+        <td><strong>${escapeHtml(f.name)}</strong></td>
+        <td>
+          <a href="tel:${cleanTel}" class="btn-onetap-dial" style="padding: 4px 12px; font-size: 0.8rem;">
+            📞 Call ${escapeHtml(f.phone)}
+          </a>
+        </td>
+        <td><a href="mailto:${escapeHtml(f.email)}" style="color: #818cf8;">${escapeHtml(f.email || '—')}</a></td>
+        <td><span class="status-badge ${f.status.toLowerCase().replace(' ', '-')}">${f.status}</span></td>
+        <td>${escapeHtml(f.assigned_agent_name || 'Unassigned')}</td>
+        <td><span style="font-size: 0.8rem; color: var(--text-secondary);">${escapeHtml(f.notes || '—')}</span></td>
+        <td class="text-right">
+          <button class="btn btn-sm btn-outline" onclick="openUpdateCallModal(${f.id}, '${f.status}')">
+            Update Call Outcome
+          </button>
+        </td>
+      </tr>
+    `;
+  }).join("");
+}
+
+// =============================================================================
+// RENDER: AGENTS ROSTER (ADMIN ONLY)
+// =============================================================================
+function renderAgentsRoster() {
+  const tbody = document.getElementById("agentsTableBody");
+  if (!tbody) return;
+
+  if (state.agents.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="7" class="text-muted" style="text-align: center; padding: 30px;">No agents found.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = state.agents.map(a => `
+    <tr>
+      <td><strong>${escapeHtml(a.full_name)}</strong></td>
+      <td><span style="font-family: monospace; color: #818cf8;">@${escapeHtml(a.username)}</span></td>
+      <td><span class="status-badge active">${a.role.toUpperCase()}</span></td>
+      <td><span class="nav-counter" style="display: inline-block;">${a.assigned_leads_count || 0} leads</span></td>
+      <td><strong>${a.total_calls_made || 0} calls</strong></td>
+      <td><span style="color: var(--accent-emerald); font-weight: 700;">${a.interested_count || 0} interested</span></td>
+      <td>${formatDate(a.created_at)}</td>
+    </tr>
+  `).join("");
+}
+
+async function handleCreateAgent(e) {
+  e.preventDefault();
+  const fullName = document.getElementById("newAgentFullName").value.trim();
+  const username = document.getElementById("newAgentUsername").value.trim();
+  const password = document.getElementById("newAgentPassword").value.trim();
+
+  try {
+    await fetchApi("/api/agents", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        full_name: fullName,
+        username,
+        password
+      })
+    });
+
+    closeModal("addAgentModal");
+    document.getElementById("addAgentForm").reset();
+    showToast(`Agent account @${username} created successfully!`, "success");
+    await refreshAllData();
+  } catch (err) {
+    showToast(`Failed to create agent: ${err.message}`, "error");
+  }
+}
+
+// =============================================================================
+// RENDER: LEAD PERFORMANCE DASHBOARD (TOTAL LEADS, INTERESTED, NOT INTERESTED, FOLLOW UP)
+// =============================================================================
+async function renderExecutiveDashboard() {
+  try {
+    const stats = state.stats || await fetchApi("/api/telecalling/stats");
+    const total = stats.total_leads || 0;
+    const interested = stats.interested_leads || 0;
+    const notInterested = stats.not_interested_leads || 0;
+    const followups = stats.scheduled_followups || 0;
+    const connected = stats.connected_leads || 0;
+    const newLeads = stats.new_leads || 0;
+
+    // 1. Four Primary KPI Metric Cards (strictly avoiding rupees, dollars, or income)
+    const setT = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+    setT("dashTotalLeads", total);
+    setT("dashInterestedLeads", interested);
+    setT("dashNotInterestedLeads", notInterested);
+    setT("dashFollowupLeads", followups);
+
+    const intRate = total > 0 ? Math.round((interested / total) * 100) : 0;
+    const notIntRate = total > 0 ? Math.round((notInterested / total) * 100) : 0;
+    setT("dashInterestedRate", `${intRate}% of total leads`);
+    setT("dashNotInterestedRate", `${notIntRate}% of total leads`);
+
+    // 2. Status Bars Breakdown
+    const barsContainer = document.getElementById("dashStatusBars");
+    if (barsContainer) {
+      const statuses = [
+        { label: "Interested", count: interested, color: "var(--accent-emerald)" },
+        { label: "Not Interested", count: notInterested, color: "var(--accent-rose)" },
+        { label: "Follow-up Scheduled", count: followups, color: "#fbbf24" },
+        { label: "Connected", count: connected, color: "#38bdf8" },
+        { label: "New (Uncalled)", count: newLeads, color: "var(--accent-indigo)" },
+      ];
+
+      barsContainer.innerHTML = statuses.map(s => {
+        const pct = total > 0 ? Math.round((s.count / total) * 100) : 0;
+        return `
+          <div>
+            <div style="display: flex; justify-content: space-between; font-size: 0.82rem; margin-bottom: 5px;">
+              <span style="font-weight: 600; color: var(--text-primary);">${s.label}</span>
+              <span style="font-family: 'JetBrains Mono', monospace; font-weight: 700; color: ${s.color};">
+                ${s.count} leads (${pct}%)
+              </span>
+            </div>
+            <div style="width: 100%; height: 8px; background: var(--bg-surface); border-radius: 4px; overflow: hidden; border: 1px solid var(--border-color);">
+              <div style="width: ${pct}%; height: 100%; background: ${s.color}; border-radius: 4px; transition: width 0.3s ease;"></div>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    // 3. Upcoming Follow-ups Preview List
+    const previewContainer = document.getElementById("dashFollowupsPreview");
+    if (previewContainer) {
+      const topFollowups = (state.followups || []).slice(0, 5);
+      if (topFollowups.length === 0) {
+        previewContainer.innerHTML = `
+          <div style="text-align: center; padding: 24px; color: var(--text-muted); font-size: 0.85rem;">
+            No upcoming follow-up callbacks scheduled yet.
+          </div>
+        `;
+      } else {
+        previewContainer.innerHTML = topFollowups.map(f => {
+          const cleanTel = cleanPhoneNumber(f.phone);
+          return `
+            <div style="display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: var(--radius-md);">
+              <div>
+                <div style="font-weight: 700; font-size: 0.88rem; color: var(--text-primary);">${escapeHtml(f.name)}</div>
+                <div style="font-size: 0.75rem; color: #fbbf24; font-family: 'JetBrains Mono', monospace;">
+                  📅 ${escapeHtml(f.followup_datetime)}
+                </div>
+              </div>
+              <a href="tel:${cleanTel}" class="btn-onetap-dial" style="padding: 4px 10px; font-size: 0.78rem;" onclick="trackCallInitiated(${f.id})">
+                📞 Call
+              </a>
+            </div>
+          `;
+        }).join("");
+      }
+    }
+  } catch (err) {
+    console.error("Dashboard render error:", err);
+  }
+}
+
+// =============================================================================
+// HELPERS, MODALS & TOAST
+// =============================================================================
+function openModal(id) {
+  const el = document.getElementById(id);
+  if (el) el.classList.add("open");
+}
+
+function closeModal(id) {
+  const el = document.getElementById(id);
+  if (el) el.classList.remove("open");
+}
+
+function showToast(message, type = "info") {
+  const container = document.getElementById("toastContainer");
+  if (!container) return;
+
+  const toast = document.createElement("div");
+  toast.className = `toast ${type}`;
+  toast.textContent = message;
+
+  container.appendChild(toast);
+  setTimeout(() => {
+    toast.style.opacity = '0';
+    toast.style.transform = 'translateX(40px)';
+    toast.style.transition = 'all 0.3s ease';
+    setTimeout(() => toast.remove(), 300);
+  }, 3200);
+}
+
+function formatDate(dateStr) {
+  if (!dateStr) return "—";
+  try {
+    const parts = dateStr.split(" ")[0].split("-");
+    if (parts.length === 3) {
+      const d = new Date(parts[0], parts[1] - 1, parts[2]);
+      return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+    }
+    return dateStr;
+  } catch {
+    return dateStr;
+  }
+}
+
+function capitalize(s) {
+  if (!s) return "";
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+function escapeHtml(str) {
+  if (!str) return "";
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#039;");
+}
+
+function initTheme() {
+  const saved = localStorage.getItem("telecall_theme");
+  if (saved === "light") {
+    document.body.classList.remove("theme-dark");
+    document.body.classList.add("theme-light");
+    document.getElementById("themeLabel").textContent = "Light Mode";
+  } else {
+    document.body.classList.add("theme-dark");
+    document.body.classList.remove("theme-light");
+    document.getElementById("themeLabel").textContent = "Dark Mode";
+  }
+}
+
+function toggleTheme() {
+  const isDark = document.body.classList.contains("theme-dark");
+  if (isDark) {
+    document.body.classList.remove("theme-dark");
+    document.body.classList.add("theme-light");
+    localStorage.setItem("telecall_theme", "light");
+    document.getElementById("themeLabel").textContent = "Light Mode";
+  } else {
+    document.body.classList.add("theme-dark");
+    document.body.classList.remove("theme-light");
+    localStorage.setItem("telecall_theme", "dark");
+    document.getElementById("themeLabel").textContent = "Dark Mode";
+  }
+}
+
+async function handleResetDatabase() {
+  if (!confirm("Reset database with fresh demo telecalling leads and accounts?")) return;
+  try {
+    await fetchApi("/api/database/reset", { method: "POST" });
+    showToast("Database reset with demo telecalling leads!", "success");
+    await refreshAllData();
+  } catch (err) {
+    showToast(`Reset failed: ${err.message}`, "error");
+  }
+}
+
+// =============================================================================
+// MOBILE RESPONSIVE UI CONTROLS & ANDROID BACK HANDLER
+// =============================================================================
+function toggleAdminLeadForm() {
+  const box = document.getElementById("adminLeadEntryBox");
+  if (box) {
+    box.classList.toggle("collapsed");
+  }
+}
+
+function toggleMobileSearchBar() {
+  const dropdown = document.getElementById("mobileSearchDropdown");
+  if (!dropdown) return;
+  dropdown.classList.toggle("hidden");
+  if (!dropdown.classList.contains("hidden")) {
+    const input = document.getElementById("mobileSearchInput");
+    if (input) input.focus();
+  }
+}
+
+function clearMobileSearch() {
+  const mobInput = document.getElementById("mobileSearchInput");
+  const gInput = document.getElementById("globalSearchInput");
+  if (mobInput) mobInput.value = "";
+  if (gInput) gInput.value = "";
+  state.searchQuery = "";
+  renderCurrentTab();
+  const dropdown = document.getElementById("mobileSearchDropdown");
+  if (dropdown) dropdown.classList.add("hidden");
+}
+
+window.handleAndroidBack = function() {
+  // 1. If any modal is open, close it first
+  const openModal = document.querySelector(".modal-overlay.open");
+  if (openModal) {
+    openModal.classList.remove("open");
+    return true; // back handled
+  }
+
+  // 2. If mobile search dropdown is open, close it
+  const mobSearch = document.getElementById("mobileSearchDropdown");
+  if (mobSearch && !mobSearch.classList.contains("hidden")) {
+    mobSearch.classList.add("hidden");
+    return true;
+  }
+
+  // 3. If not in telecalling tab, switch to telecalling queue first
+  if (state.activeTab !== "telecalling") {
+    switchTab("telecalling");
+    return true;
+  }
+
+  // Return false so Android WebView can minimize or exit app
+  return false;
+};
+
+function openServerConfig() {
+  if (window.AndroidApp && typeof window.AndroidApp.openServerSettings === "function") {
+    window.AndroidApp.openServerSettings();
+    return;
+  }
+
+  const input = document.getElementById("configServerUrlInput");
+  if (input) {
+    input.value = localStorage.getItem("telecall_server_url") || window.location.origin;
+  }
+  openModal("serverConfigModal");
+}
+
+function setServerUrlPreset(url) {
+  const input = document.getElementById("configServerUrlInput");
+  if (input) input.value = url;
+}
+
+function saveServerUrlConfig() {
+  const input = document.getElementById("configServerUrlInput");
+  let url = input ? input.value.trim() : "";
+  if (!url) return;
+  if (!url.startsWith("http://") && !url.startsWith("https://")) {
+    url = "http://" + url;
+  }
+  localStorage.setItem("telecall_server_url", url);
+  closeModal("serverConfigModal");
+  showToast(`Saved. Connecting to ${url}...`, "info");
+  window.location.href = url;
+}

@@ -1,0 +1,685 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes, viewport-fit=cover">
+  <meta name="theme-color" content="#0a0d14">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>TeleCall CRM — Lead & Calling Portal</title>
+  <link rel="stylesheet" href="/css/styles.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+</head>
+<body class="theme-dark">
+
+  <!-- ============================================================== -->
+  <!-- LOGIN OVERLAY SCREEN -->
+  <!-- ============================================================== -->
+  <div id="loginOverlay" class="login-overlay">
+    <div class="login-card">
+      <div class="login-brand">
+        <div class="login-icon">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"></path>
+          </svg>
+        </div>
+        <h2>TeleCall <span>CRM</span></h2>
+        <p>Sales, Leads & Telecalling Management Portal</p>
+      </div>
+
+      <form id="loginForm" onsubmit="handleLogin(event)">
+        <div class="form-group">
+          <label>Login ID / Username</label>
+          <input type="text" id="loginUsername" class="form-control" placeholder="admin or agent1" required autocomplete="username">
+        </div>
+        <div class="form-group">
+          <label>Password</label>
+          <input type="password" id="loginPassword" class="form-control" placeholder="••••••••" required autocomplete="current-password">
+        </div>
+        <button type="submit" class="btn btn-primary btn-block btn-lg" id="loginSubmitBtn">
+          Sign In to Portal →
+        </button>
+      </form>
+
+      <div class="quick-login-box">
+        <span class="quick-login-title">Quick Demo Login (1-Click):</span>
+        <div class="quick-login-chips">
+          <button type="button" class="chip-admin" onclick="quickLogin('admin', 'admin123')">
+            👑 Superuser / Admin
+          </button>
+          <button type="button" class="chip-agent" onclick="quickLogin('agent1', 'agent123')">
+            🎧 Agent 1 (Priya)
+          </button>
+          <button type="button" class="chip-agent" onclick="quickLogin('agent2', 'agent123')">
+            🎧 Agent 2 (Rahul)
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================================================== -->
+  <!-- MAIN APP CONTAINER (Rendered after Login) -->
+  <!-- ============================================================== -->
+  <div id="appContainer" class="app-layout hidden">
+    <!-- SIDEBAR -->
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <div class="brand-icon">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"></path>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h2>TeleCall<span>CRM</span></h2>
+          <span class="brand-badge" id="userRoleBadge">ROLE</span>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav">
+        <!-- AGENT MAIN NAV -->
+        <button class="nav-item active" data-tab="telecalling">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"></path></svg>
+          <span id="navCallingLabel">Calling Queue</span>
+          <span class="nav-counter" id="navLeadsCount">0</span>
+        </button>
+
+        <button class="nav-item" data-tab="followups">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="18" height="18" x="3" y="4" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>
+          <span>Follow-ups Schedule</span>
+          <span class="nav-counter urgent" id="navFollowupsCount">0</span>
+        </button>
+
+        <!-- COMMON NAV ITEMS -->
+        <button class="nav-item" data-tab="dashboard">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="7" height="9" x="3" y="3" rx="1"></rect><rect width="7" height="5" x="14" y="3" rx="1"></rect><rect width="7" height="9" x="14" y="12" rx="1"></rect><rect width="7" height="5" x="3" y="16" rx="1"></rect></svg>
+          <span>Dashboard</span>
+        </button>
+
+        <!-- ADMIN ONLY NAV ITEMS -->
+        <button class="nav-item admin-only" data-tab="agents">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M22 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
+          <span>Agents Roster</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <a href="/telecall-crm.apk" download="telecall-crm.apk" class="btn-download-apk" style="display: flex; align-items: center; justify-content: center; gap: 8px; margin-bottom: 12px; padding: 10px 14px; background: rgba(16, 185, 129, 0.15); border: 1px solid rgba(16, 185, 129, 0.35); border-radius: var(--radius-md); color: #6ee7b7; text-decoration: none; font-size: 0.8rem; font-weight: 700; transition: all 0.2s ease;">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+          <span>Download Android APK</span>
+        </a>
+        <div class="theme-switcher">
+          <button id="themeToggleBtn" title="Toggle Light / Dark Mode">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line></svg>
+            <span id="themeLabel">Dark Mode</span>
+          </button>
+        </div>
+        <button class="btn-reset-seed" id="resetDbBtn" title="Reset Demo Data">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"></path><path d="M21 3v5h-5"></path><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"></path><path d="M8 16H3v5"></path></svg>
+          <span>Reset Demo Data</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- MAIN CONTENT -->
+    <main class="main-content">
+      <!-- TOPBAR -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <!-- MOBILE BRAND BAR (Visible on mobile <= 768px) -->
+          <div class="mobile-brand-bar">
+            <div class="mobile-brand-icon">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+                <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"></path>
+              </svg>
+            </div>
+            <div class="mobile-brand-info">
+              <span class="mobile-app-title">TeleCall<strong>CRM</strong></span>
+              <span class="mobile-role-pill" id="mobileRolePill">ROLE</span>
+            </div>
+          </div>
+
+          <div class="page-title-box">
+            <h1 id="pageTitle">Telecalling Queue</h1>
+            <p id="pageSubtitle">One-tap dialing, call status updates, and follow-up scheduling</p>
+          </div>
+        </div>
+
+        <div class="topbar-right">
+          <a href="/telecall-crm.apk" download="telecall-crm.apk" class="btn btn-sm btn-outline desktop-only" style="border-color: rgba(16, 185, 129, 0.5); color: #6ee7b7; display: flex; align-items: center; gap: 6px;" title="Download Android APK">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+            <span>📱 Download APK</span>
+          </a>
+
+          <!-- SEARCH BOX -->
+          <div class="search-box" id="topSearchBox">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+            <input type="text" id="globalSearchInput" placeholder="Search by name, mobile, email..." autocomplete="off">
+          </div>
+
+          <!-- MOBILE TOP ACTIONS -->
+          <div class="mobile-actions-row">
+            <button class="btn-icon-circle mobile-only" id="mobileSearchBtn" onclick="toggleMobileSearchBar()" title="Search Leads">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+            </button>
+            <button class="btn-icon-circle mobile-only" onclick="openServerConfig()" title="Configure CRM Server URL / Wi-Fi IP">
+              ⚙️
+            </button>
+            <button class="btn-icon-circle mobile-only" onclick="toggleTheme()" title="Toggle Dark/Light Mode">
+              🌓
+            </button>
+          </div>
+
+          <!-- USER BADGE & LOGOUT (DESKTOP) -->
+          <div class="user-profile-badge desktop-only">
+            <div class="user-avatar" id="userAvatar">A</div>
+            <div class="user-details">
+              <span class="user-name" id="userDisplayName">Super Admin</span>
+              <span class="user-role-label" id="userRoleLabel">Administrator</span>
+            </div>
+            <button class="btn btn-sm btn-outline btn-logout" onclick="handleLogout()" title="Log Out">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" y1="12" x2="9" y2="12"></line></svg>
+              <span>Logout</span>
+            </button>
+          </div>
+
+          <!-- MOBILE LOGOUT BUTTON -->
+          <button class="btn-icon-circle btn-logout-mob mobile-only" onclick="handleLogout()" title="Log Out">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" y1="12" x2="9" y2="12"></line></svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- EXPANDABLE MOBILE SEARCH ROW -->
+      <div class="mobile-search-dropdown hidden" id="mobileSearchDropdown">
+        <div class="mobile-search-input-wrap">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+          <input type="text" id="mobileSearchInput" placeholder="Search name, phone, email..." autocomplete="off">
+          <button class="btn-clear-search" onclick="clearMobileSearch()">&times;</button>
+        </div>
+      </div>
+
+      <!-- CONTENT BODY -->
+      <div class="content-body">
+
+        <!-- ============================================================== -->
+        <!-- VIEW: TELECALLING QUEUE (PRIMARY CALLING WORKSPACE) -->
+        <!-- ============================================================== -->
+        <section id="viewTelecalling" class="view-panel active">
+          
+          <!-- ADMIN ONLY: FAST LEAD ENTRY BAR -->
+          <div class="admin-lead-entry-card admin-only" id="adminLeadEntryBox">
+            <div class="entry-header" onclick="toggleAdminLeadForm()">
+              <div class="entry-title-icon">🎯</div>
+              <div style="flex: 1;">
+                <h3>Enter New Lead (Superuser / Admin)</h3>
+                <p>Add lead: Name, Mobile No, Email ID & Assign Agent</p>
+              </div>
+              <button type="button" class="btn-toggle-lead-form" id="btnToggleLeadForm" aria-label="Toggle Form">
+                <span id="leadFormToggleIcon">▲</span>
+              </button>
+            </div>
+
+            <form id="adminQuickLeadForm" onsubmit="handleAdminCreateLead(event)" class="quick-lead-form">
+              <div class="entry-fields-row">
+                <div class="entry-field">
+                  <label>Full Name *</label>
+                  <input type="text" id="newLeadName" class="form-control" placeholder="e.g. Ramesh Kumar" required>
+                </div>
+
+                <div class="entry-field">
+                  <label>Mobile Number *</label>
+                  <input type="tel" id="newLeadPhone" class="form-control" placeholder="e.g. +91 98765 43210" required>
+                </div>
+
+                <div class="entry-field">
+                  <label>Email ID</label>
+                  <input type="email" id="newLeadEmail" class="form-control" placeholder="e.g. ramesh@example.com">
+                </div>
+
+                <div class="entry-field">
+                  <label>Assign to Agent</label>
+                  <select id="newLeadAgentSelect" class="form-control">
+                    <option value="">⚡ Auto Assign to Next Available Agent</option>
+                  </select>
+                </div>
+
+                <div class="entry-button-wrap">
+                  <button type="submit" class="btn btn-primary btn-add-lead">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                    <span>+ Add & Assign Lead</span>
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>
+
+          <!-- TELECALLING STATS COUNTERS -->
+          <div class="telecall-stats-grid">
+            <div class="stat-pill-card" onclick="filterByCallStatus('')">
+              <div class="stat-icon indigo">📋</div>
+              <div class="stat-info">
+                <span class="stat-num" id="statTotalLeads">0</span>
+                <span class="stat-label">Total Assigned</span>
+              </div>
+            </div>
+
+            <div class="stat-pill-card" onclick="filterByCallStatus('New')">
+              <div class="stat-icon sky">🆕</div>
+              <div class="stat-info">
+                <span class="stat-num" id="statNewLeads">0</span>
+                <span class="stat-label">New to Call</span>
+              </div>
+            </div>
+
+            <div class="stat-pill-card" onclick="filterByCallStatus('Connected')">
+              <div class="stat-icon cyan">📞</div>
+              <div class="stat-info">
+                <span class="stat-num" id="statConnectedLeads">0</span>
+                <span class="stat-label">Connected</span>
+              </div>
+            </div>
+
+            <div class="stat-pill-card" onclick="filterByCallStatus('Interested')">
+              <div class="stat-icon emerald">⭐</div>
+              <div class="stat-info">
+                <span class="stat-num" id="statInterestedLeads">0</span>
+                <span class="stat-label">Interested</span>
+              </div>
+            </div>
+
+            <div class="stat-pill-card" onclick="filterByCallStatus('Not Interested')">
+              <div class="stat-icon rose">✖</div>
+              <div class="stat-info">
+                <span class="stat-num" id="statNotInterestedLeads">0</span>
+                <span class="stat-label">Not Interested</span>
+              </div>
+            </div>
+
+            <div class="stat-pill-card" onclick="switchTab('followups')">
+              <div class="stat-icon amber">📅</div>
+              <div class="stat-info">
+                <span class="stat-num" id="statFollowupsScheduled">0</span>
+                <span class="stat-label">Follow-ups Set</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- QUEUE CONTROLS -->
+          <div class="panel-toolbar">
+            <div class="toolbar-left">
+              <div class="filter-pills" id="telecallingStatusFilters">
+                <button class="pill active" data-call-status="">All Leads</button>
+                <button class="pill" data-call-status="New">New</button>
+                <button class="pill" data-call-status="Connected">Connected</button>
+                <button class="pill" data-call-status="Interested">Interested</button>
+                <button class="pill" data-call-status="Not Interested">Not Interested</button>
+              </div>
+            </div>
+            <div class="toolbar-right">
+              <span class="queue-helper-text">💡 Tap <strong>📞 Call</strong> to dial directly from your phone/PC dialer.</span>
+            </div>
+          </div>
+
+          <!-- LEADS CALLING CARDS LIST -->
+          <div class="calling-cards-container" id="callingCardsContainer">
+            <!-- Dynamically populated cards -->
+          </div>
+        </section>
+
+        <!-- ============================================================== -->
+        <!-- VIEW: SCHEDULED FOLLOW-UPS -->
+        <!-- ============================================================== -->
+        <section id="viewFollowups" class="view-panel">
+          <div class="panel-toolbar">
+            <div class="toolbar-left">
+              <p class="text-muted">Leads scheduled for telephone follow-up sorted chronologically with date and time.</p>
+            </div>
+          </div>
+
+          <div class="table-card">
+            <table class="crm-table">
+              <thead>
+                <tr>
+                  <th>Scheduled Date & Time</th>
+                  <th>Lead Name</th>
+                  <th>One-Tap Call Mobile</th>
+                  <th>Email ID</th>
+                  <th>Status</th>
+                  <th>Assigned Agent</th>
+                  <th>Follow-up Instructions & Notes</th>
+                  <th class="text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody id="followupsTableBody">
+                <!-- Dynamically populated -->
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- ============================================================== -->
+        <!-- VIEW: AGENTS ROSTER (ADMIN ONLY) -->
+        <!-- ============================================================== -->
+        <section id="viewAgents" class="view-panel admin-only">
+          <div class="panel-toolbar">
+            <div class="toolbar-left">
+              <p class="text-muted">Manage telecallers & sales agents, login credentials, and call conversion statistics.</p>
+            </div>
+            <div class="toolbar-right">
+              <button class="btn btn-primary" onclick="openModal('addAgentModal')">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                <span>+ Create New Agent Login</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="table-card">
+            <table class="crm-table">
+              <thead>
+                <tr>
+                  <th>Agent Name</th>
+                  <th>Login ID / Username</th>
+                  <th>Role</th>
+                  <th>Assigned Leads</th>
+                  <th>Total Calls Completed</th>
+                  <th>Interested Leads</th>
+                  <th>Registered Date</th>
+                </tr>
+              </thead>
+              <tbody id="agentsTableBody">
+                <!-- Dynamically populated -->
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- ============================================================== -->
+        <!-- VIEW: DASHBOARD (LEAD CALLING METRICS ONLY) -->
+        <!-- ============================================================== -->
+        <section id="viewDashboard" class="view-panel">
+          <!-- 4 PRIMARY KPI METRIC CARDS (NO CURRENCY / NO REVENUE) -->
+          <div class="kpi-grid">
+            <!-- 1. TOTAL LEADS -->
+            <div class="kpi-card" onclick="switchTab('telecalling'); filterByCallStatus('')" style="cursor: pointer;" title="Click to view all leads">
+              <div class="kpi-header">
+                <span class="kpi-label">Total Leads</span>
+                <span class="kpi-icon indigo">📋</span>
+              </div>
+              <div class="kpi-value" id="dashTotalLeads">0</div>
+              <div class="kpi-footer">
+                <span class="kpi-badge neutral">All registered leads</span>
+              </div>
+            </div>
+
+            <!-- 2. INTERESTED -->
+            <div class="kpi-card" onclick="switchTab('telecalling'); filterByCallStatus('Interested')" style="cursor: pointer;" title="Click to view Interested leads">
+              <div class="kpi-header">
+                <span class="kpi-label">Interested</span>
+                <span class="kpi-icon emerald">⭐</span>
+              </div>
+              <div class="kpi-value" id="dashInterestedLeads" style="color: var(--accent-emerald);">0</div>
+              <div class="kpi-footer">
+                <span class="kpi-badge positive" id="dashInterestedRate">0% of total leads</span>
+              </div>
+            </div>
+
+            <!-- 3. NOT INTERESTED -->
+            <div class="kpi-card" onclick="switchTab('telecalling'); filterByCallStatus('Not Interested')" style="cursor: pointer;" title="Click to view Not Interested leads">
+              <div class="kpi-header">
+                <span class="kpi-label">Not Interested</span>
+                <span class="kpi-icon rose">✖</span>
+              </div>
+              <div class="kpi-value" id="dashNotInterestedLeads" style="color: var(--accent-rose);">0</div>
+              <div class="kpi-footer">
+                <span class="kpi-badge negative" id="dashNotInterestedRate">0% of total leads</span>
+              </div>
+            </div>
+
+            <!-- 4. FOLLOW UP -->
+            <div class="kpi-card" onclick="switchTab('followups')" style="cursor: pointer;" title="Click to view Follow-up callbacks">
+              <div class="kpi-header">
+                <span class="kpi-label">Follow Up</span>
+                <span class="kpi-icon amber">📅</span>
+              </div>
+              <div class="kpi-value" id="dashFollowupLeads" style="color: #fbbf24;">0</div>
+              <div class="kpi-footer">
+                <span class="kpi-badge" style="background: rgba(245, 158, 11, 0.15); color: #fbbf24;">Scheduled callbacks</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- SECONDARY BREAKDOWN CARDS -->
+          <div class="dashboard-grid-2" style="margin-top: 24px; display: grid; grid-template-columns: 1fr 1fr; gap: 20px;">
+            <div class="card" style="background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-lg); padding: 22px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px;">
+                <div>
+                  <h3 style="font-size: 1.05rem; font-weight: 700;">Lead Status Breakdown</h3>
+                  <p class="text-muted" style="font-size: 0.8rem;">Distribution of all leads across call outcomes</p>
+                </div>
+              </div>
+              <div id="dashStatusBars" style="display: flex; flex-direction: column; gap: 14px;">
+                <!-- Populated via JS -->
+              </div>
+            </div>
+
+            <div class="card" style="background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-lg); padding: 22px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px;">
+                <div>
+                  <h3 style="font-size: 1.05rem; font-weight: 700;">Upcoming Follow-ups</h3>
+                  <p class="text-muted" style="font-size: 0.8rem;">Next scheduled telephone callbacks</p>
+                </div>
+                <button class="btn btn-sm btn-ghost" onclick="switchTab('followups')">View All →</button>
+              </div>
+              <div id="dashFollowupsPreview" style="display: flex; flex-direction: column; gap: 10px;">
+                <!-- Populated via JS -->
+              </div>
+            </div>
+          </div>
+        </section>
+
+      </div>
+    </main>
+
+    <!-- MOBILE BOTTOM NAVIGATION (Visible on screens <= 768px) -->
+    <nav class="mobile-bottom-nav" id="mobileBottomNav">
+      <button class="mobile-nav-btn active" data-tab="telecalling" onclick="switchTab('telecalling')">
+        <div class="mobile-nav-icon-wrap">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"></path></svg>
+          <span class="mobile-nav-badge" id="mobNavLeadsCount">0</span>
+        </div>
+        <span class="mobile-nav-label" id="mobNavCallingLabel">Queue</span>
+      </button>
+
+      <button class="mobile-nav-btn" data-tab="followups" onclick="switchTab('followups')">
+        <div class="mobile-nav-icon-wrap">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect width="18" height="18" x="3" y="4" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>
+          <span class="mobile-nav-badge urgent" id="mobNavFollowupsCount">0</span>
+        </div>
+        <span class="mobile-nav-label">Follow-ups</span>
+      </button>
+
+      <button class="mobile-nav-btn" data-tab="dashboard" onclick="switchTab('dashboard')">
+        <div class="mobile-nav-icon-wrap">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect width="7" height="9" x="3" y="3" rx="1"></rect><rect width="7" height="5" x="14" y="3" rx="1"></rect><rect width="7" height="9" x="14" y="12" rx="1"></rect><rect width="7" height="5" x="3" y="16" rx="1"></rect></svg>
+        </div>
+        <span class="mobile-nav-label">Dashboard</span>
+      </button>
+
+      <button class="mobile-nav-btn admin-only" data-tab="agents" onclick="switchTab('agents')">
+        <div class="mobile-nav-icon-wrap">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M22 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
+        </div>
+        <span class="mobile-nav-label">Agents</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- ============================================================== -->
+  <!-- MODALS (NATIVE BOTTOM SHEETS ON MOBILE) -->
+  <!-- ============================================================== -->
+
+  <!-- MODAL: ADD AGENT (ADMIN ONLY) -->
+  <div class="modal-overlay" id="addAgentModal">
+    <div class="modal-card">
+      <div class="modal-drag-handle"></div>
+      <div class="modal-header">
+        <h3>+ Create New Agent Login</h3>
+        <button class="modal-close" onclick="closeModal('addAgentModal')">&times;</button>
+      </div>
+      <form id="addAgentForm" onsubmit="handleCreateAgent(event)">
+        <div class="form-group">
+          <label>Agent Full Name *</label>
+          <input type="text" id="newAgentFullName" class="form-control" placeholder="e.g. Sumanth Rao" required>
+        </div>
+        <div class="form-group">
+          <label>Login Username / ID *</label>
+          <input type="text" id="newAgentUsername" class="form-control" placeholder="e.g. sumanth_telecaller" required>
+        </div>
+        <div class="form-group">
+          <label>Initial Password *</label>
+          <input type="password" id="newAgentPassword" class="form-control" placeholder="••••••••" required>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" onclick="closeModal('addAgentModal')">Cancel</button>
+          <button type="submit" class="btn btn-primary">Create Agent Account</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: SCHEDULE FOLLOW-UP & UPDATE CALL STATUS -->
+  <div class="modal-overlay" id="updateCallModal">
+    <div class="modal-card">
+      <div class="modal-drag-handle"></div>
+      <div class="modal-header">
+        <h3 id="updateCallModalTitle">Update Call Outcome</h3>
+        <button class="modal-close" onclick="closeModal('updateCallModal')">&times;</button>
+      </div>
+      <form id="updateCallForm" onsubmit="handleSaveCallStatus(event)">
+        <input type="hidden" id="modalCallLeadId" value="">
+        <input type="hidden" id="modalCallStatusVal" value="Connected">
+
+        <div class="lead-call-summary-strip">
+          <div class="call-lead-name" id="modalLeadName">Lead Name</div>
+          <a href="#" id="modalCallTapLink" class="btn-dial-tap">📞 One-Tap Call (<span id="modalLeadPhone">+91 ...</span>)</a>
+        </div>
+
+        <div class="form-group">
+          <label>Select Call Status *</label>
+          <div class="status-selector-row">
+            <button type="button" class="status-btn connected active" onclick="selectModalStatus('Connected')">
+              🔵 Connected
+            </button>
+            <button type="button" class="status-btn interested" onclick="selectModalStatus('Interested')">
+              🟢 Interested
+            </button>
+            <button type="button" class="status-btn not-interested" onclick="selectModalStatus('Not Interested')">
+              🔴 Not Interested
+            </button>
+          </div>
+        </div>
+
+        <div class="form-group" id="followupDateTimeBox">
+          <label>📅 Schedule Follow-up Date and Time</label>
+          <input type="datetime-local" id="modalFollowupDateTime" class="form-control">
+          <div class="quick-presets-row">
+            <button type="button" class="preset-btn" onclick="setFollowupPreset('today_4pm')">Today 4 PM</button>
+            <button type="button" class="preset-btn" onclick="setFollowupPreset('tomorrow_10am')">Tomorrow 10 AM</button>
+            <button type="button" class="preset-btn" onclick="setFollowupPreset('tomorrow_3pm')">Tomorrow 3 PM</button>
+            <button type="button" class="preset-btn" onclick="setFollowupPreset('next_mon_10am')">Next Monday</button>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label>Agent Call Notes / Discussion Summary</label>
+          <textarea id="modalCallNotes" class="form-control" rows="3" placeholder="What did the customer say? Key feedback, quotation requested..."></textarea>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" onclick="closeModal('updateCallModal')">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Call Status</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: ADMIN EDIT LEAD (NAME, PHONE, EMAIL, AGENT) -->
+  <div class="modal-overlay" id="editLeadModal">
+    <div class="modal-card">
+      <div class="modal-drag-handle"></div>
+      <div class="modal-header">
+        <h3>✎ Edit Lead Details (Admin Only)</h3>
+        <button class="modal-close" onclick="closeModal('editLeadModal')">&times;</button>
+      </div>
+      <form id="editLeadForm" onsubmit="handleSaveEditLead(event)">
+        <input type="hidden" id="editLeadId">
+        
+        <div class="form-group">
+          <label>Lead Full Name *</label>
+          <input type="text" id="editLeadName" class="form-control" required placeholder="Full Name">
+        </div>
+
+        <div class="form-group">
+          <label>Mobile Number *</label>
+          <input type="tel" id="editLeadPhone" class="form-control" required placeholder="+91 ...">
+        </div>
+
+        <div class="form-group">
+          <label>Email ID</label>
+          <input type="email" id="editLeadEmail" class="form-control" placeholder="name@example.com">
+        </div>
+
+        <div class="form-group">
+          <label>Assigned Agent</label>
+          <select id="editLeadAgentSelect" class="form-control">
+            <option value="">⚡ Auto Assign to Next Available Agent</option>
+          </select>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" onclick="closeModal('editLeadModal')">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Lead Details</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: CONFIGURE CRM SERVER URL (MOBILE / APK) -->
+  <div class="modal-overlay" id="serverConfigModal">
+    <div class="modal-card">
+      <div class="modal-drag-handle"></div>
+      <div class="modal-header">
+        <h3>⚙️ Server Connection Settings</h3>
+        <button class="modal-close" onclick="closeModal('serverConfigModal')">&times;</button>
+      </div>
+      <div style="padding: 10px 0;">
+        <p class="text-muted" style="font-size: 0.85rem; margin-bottom: 14px;">
+          Configure the IP address or URL of the computer running the TeleCall CRM server.
+        </p>
+        <div class="form-group">
+          <label>CRM Server URL</label>
+          <input type="text" id="configServerUrlInput" class="form-control" placeholder="http://192.168.1.11:8050">
+        </div>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px;">
+          <button type="button" class="preset-btn" onclick="setServerUrlPreset('http://192.168.1.11:8050')">Wi-Fi (192.168.1.11:8050)</button>
+          <button type="button" class="preset-btn" onclick="setServerUrlPreset('http://localhost:8050')">Localhost (8050)</button>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" onclick="closeModal('serverConfigModal')">Close</button>
+          <button type="button" class="btn btn-primary" onclick="saveServerUrlConfig()">Save & Connect</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST CONTAINER -->
+  <div id="toastContainer" class="toast-container"></div>
+
+  <!-- JAVASCRIPT -->
+  <script src="/js/app.js"></script>
+</body>
+</html>

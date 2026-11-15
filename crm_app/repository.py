@@ -1,0 +1,1027 @@
+"""
+Data access repository implementing Telecalling CRM, authentication, lead assignment,
+one-tap call status tracking, follow-ups, and full CRM operations.
+"""
+import io
+import csv
+import uuid
+import sqlite3
+from typing import Dict, List, Any, Optional
+from datetime import datetime
+
+from .database import get_db, hash_password
+
+ALL_STAGES = [
+    "Discovery",
+    "Demo / Meeting",
+    "Proposal Sent",
+    "Negotiation",
+    "Closed Won",
+    "Closed Lost"
+]
+
+CALL_STATUSES = ["New", "Connected", "Interested", "Not Interested"]
+
+class CRMRepository:
+    def __init__(self, db_path: str = None):
+        self.db_path = db_path
+
+    # ==========================================
+    # AUTHENTICATION & USERS
+    # ==========================================
+    def authenticate_user(self, username: str, password: str) -> Optional[Dict[str, Any]]:
+        """Verify username and password, create session token, and return user info."""
+        pwd_hash = hash_password(password)
+        with get_db(self.db_path) as conn:
+            cursor = conn.cursor()
+            cursor.execute("""
+                SELECT id, username, full_name, role 
+                FROM users 
+                WHERE LOWER(username) = LOWER(?) AND password_hash = ?
+            """, (username.strip(), pwd_hash))
+            row = cursor.fetchone()
+            if not row:
+                return None
+
+            user = dict(row)
+            token = uuid.uuid4().hex
+            cursor.execute("INSERT INTO sessions (token, user_id) VALUES (?, ?)", (token, user["id"]))
+            return {
+                "token": token,
+                "user": user
+            }
+
+    def get_user_by_token(self, token: str) -> Optional[Dict[str, Any]]:
+        """Retrieve user profile by active session token."""
+        if not token:
+            return None
+        with get_db(self.db_path) as conn:
+            cursor = conn.cursor()
+            cursor.execute("""
+                SELECT u.id, u.username, u.full_name, u.role
+                FROM sessions s
+                JOIN users u ON s.user_id = u.id
+                WHERE s.token = ?
+            """, (token.strip(),))
+            row = cursor.fetchone()
+            return dict(row) if row else None
+
+    def logout_user(self, token: str) -> bool:
+        """Invalidate session token."""
+        if not token:
+            return False
+        with get_db(self.db_path) as conn:
+            cursor = conn.cursor()
+            cursor.execute("DELETE FROM sessions WHERE token = ?", (token.strip(),))
+            return cursor.rowcount > 0
+
+    def list_agents(self) -> List[Dict[str, Any]]:
+        """List all users with the 'agent' role."""
+        with get_db(self.db_path) as conn:
+            cursor = conn.cursor()
+            cursor.execute("""
+                SELECT u.id, u.username, u.full_name, u.role, u.created_at,
+                       (SELECT COUNT(*) FROM leads WHERE assigned_agent_id = u.id) as assigned_leads_count,
+                       (SELECT COUNT(*) FROM leads WHERE assigned_agent_id = u.id AND status = 'Interested') as interested_count,
+                       (SELECT COALESCE(SUM(call_count), 0) FROM leads WHERE assigned_agent_id = u.id) as total_calls_made
+                FROM users u
+                WHERE u.role = 'agent'
+                ORDER BY u.full_name ASC
+            """)
+            return [dict(r) for r in cursor.fetchall()]
+
+    def create_agent(self, username: str, password: str, full_name: str) -> int:
+        """Create a new agent login account."""
+        with get_db(self.db_path) as conn:
+            cursor = conn.cursor()
+            cursor.execute("""
+                INSERT INTO users (username, password_hash, full_name, role)
+                VALUES (?, ?, ?, 'agent')
+            """, (username.strip(), hash_password(password), full_name.strip()))
+            return cursor.lastrowid
+
+    # ==========================================
+    # TELECALLING LEADS (ONE-TAP CALLING & STATUS)
+    # ==========================================
+    def get_next_auto_assigned_agent_id(self, conn: Optional[sqlite3.Connection] = None) -> Optional[int]:
+        """Find the active agent with the lowest assigned lead count for balanced auto-assignment."""
+        def _query(c):
+            cursor = c.cursor()
+            cursor.execute("""
+                SELECT u.id, COUNT(l.id) as lead_count
+                FROM users u
+                LEFT JOIN leads l ON l.assigned_agent_id = u.id
+                WHERE u.role = 'agent'
+                GROUP BY u.id
+                ORDER BY lead_count ASC, u.id ASC
+                LIMIT 1
+            """)
+            row = cursor.fetchone()
+            return row["id"] if row else None
+
+        if conn is not None:
+            return _query(conn)
+        with get_db(self.db_path) as c:
+            return _query(c)
+
+    def auto_assign_lead(self, lead_id: int) -> Optional[int]:
+        """Auto-assign an existing lead to the least-busy active agent."""
+        with get_db(self.db_path) as conn:
+            agent_id = self.get_next_auto_assigned_agent_id(conn=conn)
+            if agent_id:
+                cursor = conn.cursor()
+                cursor.execute("UPDATE leads SET assigned_agent_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?", (agent_id, lead_id))
+                cursor.execute("SELECT full_name FROM users WHERE id = ?", (agent_id,))
+                ag = cursor.fetchone()
+                ag_name = ag["full_name"] if ag else f"Agent #{agent_id}"
+                self.log_activity("lead", lead_id, "note", f"Lead auto-assigned to {ag_name}", conn=conn)
+            return agent_id
+
+    def create_lead(self, data: Dict[str, Any]) -> int:
+        """Create or enter a new lead with mobile number, email ID, and optional agent assignment.
+        If agent is not manually assigned, automatically assign to the agent with the lowest workload.
+        """
+        with get_db(self.db_path) as conn:
+            cursor = conn.cursor()
+            name = data.get("name", "").strip()
+            phone = data.get("phone", "").strip()
+            email = data.get("email", "").strip()
+            company = data.get("company", "").strip()
+            assigned_agent_id = data.get("assigned_agent_id")
+            if assigned_agent_id:
+                try:
+                    assigned_agent_id = int(assigned_agent_id)
+                except (ValueError, TypeError):
+                    assigned_agent_id = None
+            else:
+                assigned_agent_id = None
+
+            # AUTO-ASSIGNMENT: If not manually assigned, auto-assign to the agent with fewest leads
+            auto_assigned = False
+            if not assigned_agent_id:
+                assigned_agent_id = self.get_next_auto_assigned_agent_id(conn=conn)
+                if assigned_agent_id:
+                    auto_assigned = True
+
+            status = data.get("status", "New")
+            followup_datetime = data.get("followup_datetime", "").strip()
+            notes = data.get("notes", "").strip()
+            source = data.get("source", "Manual Entry")
+            priority = data.get("priority", "Medium")
+            value = float(data.get("value") or 0.0)
+
+            cursor.execute("""
+                INSERT INTO leads (name, phone, email, company, assigned_agent_id, status, followup_datetime, notes, source, priority, value)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, (name, phone, email, company, assigned_agent_id, status, followup_datetime, notes, source, priority, value))
+            lid = cursor.lastrowid
+            
+            # Log initial activity
+            if auto_assigned and assigned_agent_id:
+                cursor.execute("SELECT full_name FROM users WHERE id = ?", (assigned_agent_id,))
+                ag_row = cursor.fetchone()
+                ag_name = ag_row["full_name"] if ag_row else f"Agent #{assigned_agent_id}"
+                self.log_activity("lead", lid, "note", f"Lead entered: {name} (Auto-assigned to {ag_name})", conn=conn)
+            else:
+                self.log_activity("lead", lid, "note", f"Lead entered: {name} (Phone: {phone})", conn=conn)
+            return lid
+
+    def list_leads(self, agent_id: int = None, status: str = None, search: str = None, only_followups: bool = False) -> List[Dict[str, Any]]:
+        """List leads, optionally filtered by assigned agent or follow-up status."""
+        with get_db(self.db_path) as conn:
+            cursor = conn.cursor()
+            query = """
+                SELECT l.*, 
+                       u.full_name as assigned_agent_name,
+                       u.username as assigned_agent_username
+                FROM leads l
+                LEFT JOIN users u ON l.assigned_agent_id = u.id
+                WHERE 1=1
+            """
+            params = []
+            if agent_id is not None:
+                query += " AND l.assigned_agent_id = ?"
+                params.append(agent_id)
+            if status:
+                query += " AND l.status = ?"
+                params.append(status)
+            if only_followups:
+                query += " AND l.followup_datetime != '' AND l.followup_datetime IS NOT NULL"
+            if search:
+                query += " AND (l.name LIKE ? OR l.phone LIKE ? OR l.email LIKE ? OR l.company LIKE ?)"
+                term = f"%{search}%"
+                params.extend([term, term, term, term])
+
+            if only_followups:
+                query += " ORDER BY l.followup_datetime ASC"
+            else:
+                query += " ORDER BY l.created_at DESC"
+
+            cursor.execute(query, params)
+            return [dict(r) for r in cursor.fetchall()]
+
+    def get_lead(self, lead_id: int) -> Optional[Dict[str, Any]]:
+        with get_db(self.db_path) as conn:
+            cursor = conn.cursor()
+            cursor.execute("""
+                SELECT l.*, 
+                       u.full_name as assigned_agent_name,
+                       u.username as assigned_agent_username
+                FROM leads l
+                LEFT JOIN users u ON l.assigned_agent_id = u.id
+                WHERE l.id = ?
+            """, (lead_id,))
+            row = cursor.fetchone()
+            if not row:
+                return None
+            data = dict(row)
+            cursor.execute("SELECT * FROM activities WHERE entity_type = 'lead' AND entity_id = ? ORDER BY created_at DESC", (lead_id,))
+            data["activities"] = [dict(a) for a in cursor.fetchall()]
+            return data
+
+    def update_call_status(self, lead_id: int, agent_id: int, status: str, followup_datetime: str = "", notes: str = "") -> Dict[str, Any]:
+        """Update lead after agent phone call: status, follow-up date/time, notes, call counter."""
+        with get_db(self.db_path) as conn:
+            cursor = conn.cursor()
+            cursor.execute("SELECT name, notes, call_count, followup_datetime FROM leads WHERE id = ?", (lead_id,))
+            row = cursor.fetchone()
+            if not row:
+                raise ValueError("Lead not found")
+
+            lead_name = row["name"]
+            current_count = row["call_count"] or 0
+            new_count = current_count + 1
+
+            # Append note if provided
+            existing_notes = row["notes"] or ""
+            timestamp_str = datetime.now().strftime("%Y-%m-%d %H:%M")
+            if notes.strip():
+                updated_notes = f"[{timestamp_str} - {status}]: {notes.strip()}\n{existing_notes}".strip()
+            else:
+                updated_notes = existing_notes
+
+            cursor.execute("""
+                UPDATE leads
+                SET status = ?, 
+                    followup_datetime = ?, 
+                    notes = ?, 
+                    call_count = ?, 
+                    last_called_at = CURRENT_TIMESTAMP,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE id = ?
+            """, (status, followup_datetime.strip(), updated_notes, new_count, lead_id))
+
+            # Record touchpoint in activities table
+            activity_summary = f"Call completed: {status}"
+            if followup_datetime.strip():
+                activity_summary += f" (Follow-up: {followup_datetime.strip()})"
+            self.log_activity("lead", lead_id, "call", activity_summary, notes.strip(), conn=conn)
+
+            # If follow-up is scheduled, create or update task
+            if followup_datetime.strip():
+                due_date = followup_datetime.strip().split(" ")[0].split("T")[0]
+                cursor.execute("""
+                    INSERT INTO tasks (title, due_date, priority, status, entity_type, entity_id, notes)
+                    VALUES (?, ?, 'High', 'Pending', 'lead', ?, ?)
+                """, (f"Follow-up call with {lead_name}", due_date, lead_id, f"Scheduled for {followup_datetime.strip()}: {notes.strip()}"))
+
+            return {
+                "lead_id": lead_id,
+                "status": status,
+                "followup_datetime": followup_datetime.strip(),
+                "call_count": new_count
+            }
+
+    def assign_lead(self, lead_id: int, agent_id: Optional[int]) -> bool:
+        """Assign or re-assign lead to an agent."""
+        with get_db(self.db_path) as conn:
+            cursor = conn.cursor()
+            cursor.execute("""
+                UPDATE leads 
+                SET assigned_agent_id = ?, updated_at = CURRENT_TIMESTAMP 
+                WHERE id = ?
+            """, (agent_id, lead_id))
+            if cursor.rowcount > 0 and agent_id:
+                cursor.execute("SELECT full_name FROM users WHERE id = ?", (agent_id,))
+                agent = cursor.fetchone()
+                agent_name = agent["full_name"] if agent else f"Agent #{agent_id}"
+                self.log_activity("lead", lead_id, "note", f"Lead assigned to {agent_name}", conn=conn)
+            return cursor.rowcount > 0
+
+    def update_lead(self, lead_id: int, data: Dict[str, Any], current_user: Optional[Dict[str, Any]] = None) -> bool:
+        """Update lead details. Only Admin is permitted to alter lead name, phone, and email."""
+        with get_db(self.db_path) as conn:
+            cursor = conn.cursor()
+            cursor.execute("SELECT * FROM leads WHERE id = ?", (lead_id,))
+            lead = cursor.fetchone()
+            if not lead:
+                raise ValueError("Lead not found")
+
+            req_name = data.get("name", lead["name"]).strip()
+            req_phone = data.get("phone", lead["phone"]).strip()
+            req_email = data.get("email", lead["email"] or "").strip()
+            curr_name = lead["name"].strip()
+            curr_phone = lead["phone"].strip()
+            curr_email = (lead["email"] or "").strip()
+
+            is_changing_identity = (req_name != curr_name) or (req_phone != curr_phone) or (req_email != curr_email)
+            if is_changing_identity:
+                if current_user and current_user.get("role") != "admin":
+                    raise PermissionError("Permission Denied: Only Admin is permitted to change lead name, phone, and email.")
+
+            assigned_id = data.get("assigned_agent_id")
+            if assigned_id:
+                try:
+                    assigned_id = int(assigned_id)
+                except (ValueError, TypeError):
+                    assigned_id = None
+            else:
+                if data.get("auto_assign"):
+                    assigned_id = self.get_next_auto_assigned_agent_id(conn=conn)
+                else:
+                    assigned_id = lead["assigned_agent_id"]
+
+            status = data.get("status", lead["status"])
+            followup_datetime = data.get("followup_datetime", lead["followup_datetime"] or "").strip()
+            notes = data.get("notes", lead["notes"] or "").strip()
+            priority = data.get("priority", lead["priority"] or "Medium")
+            value = float(data.get("value") or lead["value"] or 0.0)
+            company = data.get("company", lead["company"] or "").strip()
+
+            cursor.execute("""
+                UPDATE leads
+                SET name = ?, phone = ?, email = ?, company = ?, assigned_agent_id = ?,
+                    status = ?, followup_datetime = ?, notes = ?, priority = ?, value = ?, 
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE id = ?
+            """, (req_name, req_phone, req_email, company, assigned_id, status, followup_datetime, notes, priority, value, lead_id))
+
+            self.log_activity("lead", lead_id, "note", f"Lead details updated: {req_name}", conn=conn)
+            return cursor.rowcount > 0
+
+    def delete_lead(self, lead_id: int) -> bool:
+        with get_db(self.db_path) as conn:
+            cursor = conn.cursor()
+            cursor.execute("DELETE FROM leads WHERE id = ?", (lead_id,))
+            return cursor.rowcount > 0
+
+    def convert_lead(self, lead_id: int, deal_title: str = None, deal_stage: str = "Discovery") -> Dict[str, Any]:
+        """Convert a lead into an active Contact and an initial Deal."""
+        with get_db(self.db_path) as conn:
+            cursor = conn.cursor()
+            cursor.execute("SELECT * FROM leads WHERE id = ?", (lead_id,))
+            lead = cursor.fetchone()
+            if not lead:
+                raise ValueError("Lead not found")
+            
+            lead_dict = dict(lead)
+            name_parts = lead_dict["name"].strip().split(" ", 1)
+            first_name = name_parts[0]
+            last_name = name_parts[1] if len(name_parts) > 1 else ""
+
+            # Check if company exists or create
+            company_id = None
+            if lead_dict["company"]:
+                cursor.execute("SELECT id FROM companies WHERE LOWER(name) = LOWER(?)", (lead_dict["company"].strip(),))
+                comp_row = cursor.fetchone()
+                if comp_row:
+                    company_id = comp_row[0]
+                else:
+                    cursor.execute("INSERT INTO companies (name, phone, email) VALUES (?, ?, ?)",
+                                   (lead_dict["company"].strip(), lead_dict["phone"], lead_dict["email"]))
+                    company_id = cursor.lastrowid
+
+            # Create Contact
+            cursor.execute("""
+                INSERT INTO contacts (first_name, last_name, company_id, email, phone, title, status, notes)
+                VALUES (?, ?, ?, ?, ?, ?, 'Active', ?)
+            """, (first_name, last_name, company_id, lead_dict["email"], lead_dict["phone"], "Lead Contact", lead_dict["notes"]))
+            contact_id = cursor.lastrowid
+
+            # Create Deal
+            final_deal_title = deal_title or f"{lead_dict['company'] or lead_dict['name']} - Initial Project"
+            deal_val = float(lead_dict["value"] or 10000.0)
+            cursor.execute("""
+                INSERT INTO deals (title, company_id, contact_id, stage, value, close_date, probability, notes)
+                VALUES (?, ?, ?, ?, ?, date('now', '+30 days'), 30, ?)
+            """, (final_deal_title, company_id, contact_id, deal_stage, deal_val, f"Converted from lead: {lead_dict['name']}"))
+            deal_id = cursor.lastrowid
+
+            # Update lead status
+            cursor.execute("""
+                UPDATE leads
+                SET status = 'Converted', converted_contact_id = ?, converted_deal_id = ?, updated_at = CURRENT_TIMESTAMP
+                WHERE id = ?
+            """, (contact_id, deal_id, lead_id))
+
+            self.log_activity("lead", lead_id, "stage_change", 'Lead converted to deal and contact', f"Created Contact #{contact_id} and Deal #{deal_id}", conn=conn)
+            self.log_activity("deal", deal_id, "note", 'Created from Lead Conversion', f"Converted from lead: {lead_dict['name']}", conn=conn)
+
+            return {
+                "lead_id": lead_id,
+                "contact_id": contact_id,
+                "deal_id": deal_id,
+                "company_id": company_id
+            }
+
+    # ==========================================
+    # TELECALLING METRICS & FOLLOW-UPS
+    # ==========================================
+    def get_telecalling_stats(self, agent_id: int = None) -> Dict[str, Any]:
+        """Aggregate stats for telecalling dashboard."""
+        with get_db(self.db_path) as conn:
+            cursor = conn.cursor()
+            where = ""
+            params = []
+            if agent_id is not None:
+                where = " WHERE assigned_agent_id = ?"
+                params.append(agent_id)
+
+            cursor.execute(f"SELECT COUNT(*) FROM leads {where}", params)
+            total_leads = cursor.fetchone()[0]
+
+            cursor.execute(f"SELECT COUNT(*) FROM leads {where} {'AND' if where else 'WHERE'} status = 'New'", params)
+            new_leads = cursor.fetchone()[0]
+
+            cursor.execute(f"SELECT COUNT(*) FROM leads {where} {'AND' if where else 'WHERE'} status = 'Connected'", params)
+            connected_leads = cursor.fetchone()[0]
+
+            cursor.execute(f"SELECT COUNT(*) FROM leads {where} {'AND' if where else 'WHERE'} status = 'Interested'", params)
+            interested_leads = cursor.fetchone()[0]
+
+            cursor.execute(f"SELECT COUNT(*) FROM leads {where} {'AND' if where else 'WHERE'} status = 'Not Interested'", params)
+            not_interested_leads = cursor.fetchone()[0]
+
+            cursor.execute(f"SELECT COALESCE(SUM(call_count), 0) FROM leads {where}", params)
+            total_calls = cursor.fetchone()[0]
+
+            cursor.execute(f"""
+                SELECT COUNT(*) FROM leads 
+                {where} {'AND' if where else 'WHERE'} followup_datetime != '' AND followup_datetime IS NOT NULL
+            """, params)
+            scheduled_followups = cursor.fetchone()[0]
+
+            return {
+                "total_leads": total_leads,
+                "new_leads": new_leads,
+                "connected_leads": connected_leads,
+                "interested_leads": interested_leads,
+                "not_interested_leads": not_interested_leads,
+                "total_calls": total_calls,
+                "scheduled_followups": scheduled_followups
+            }
+
+    # ==========================================
+    # COMPANIES
+    # ==========================================
+    def list_companies(self, search: str = None) -> List[Dict[str, Any]]:
+        with get_db(self.db_path) as conn:
+            cursor = conn.cursor()
+            query = """
+                SELECT c.*, 
+                       (SELECT COUNT(*) FROM contacts WHERE company_id = c.id) as contact_count,
+                       (SELECT COUNT(*) FROM deals WHERE company_id = c.id) as deal_count,
+                       COALESCE((SELECT SUM(value) FROM deals WHERE company_id = c.id), 0.0) as total_deal_value
+                FROM companies c
+            """
+            params = []
+            if search:
+                query += " WHERE c.name LIKE ? OR c.industry LIKE ? OR c.email LIKE ?"
+                term = f"%{search}%"
+                params.extend([term, term, term])
+            query += " ORDER BY c.name ASC"
+            cursor.execute(query, params)
+            return [dict(row) for row in cursor.fetchall()]
+
+    def get_company(self, company_id: int) -> Optional[Dict[str, Any]]:
+        with get_db(self.db_path) as conn:
+            cursor = conn.cursor()
+            cursor.execute("SELECT * FROM companies WHERE id = ?", (company_id,))
+            row = cursor.fetchone()
+            if not row:
+                return None
+            data = dict(row)
+            cursor.execute("SELECT * FROM contacts WHERE company_id = ? ORDER BY first_name ASC", (company_id,))
+            data["contacts"] = [dict(c) for c in cursor.fetchall()]
+            cursor.execute("SELECT * FROM deals WHERE company_id = ? ORDER BY created_at DESC", (company_id,))
+            data["deals"] = [dict(d) for d in cursor.fetchall()]
+            return data
+
+    def create_company(self, data: Dict[str, Any]) -> int:
+        with get_db(self.db_path) as conn:
+            cursor = conn.cursor()
+            cursor.execute("""
+                INSERT INTO companies (name, industry, website, phone, email, address, annual_revenue, employee_count)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """, (
+                data.get("name", "").strip(),
+                data.get("industry", "").strip(),
+                data.get("website", "").strip(),
+                data.get("phone", "").strip(),
+                data.get("email", "").strip(),
+                data.get("address", "").strip(),
+                float(data.get("annual_revenue") or 0.0),
+                int(data.get("employee_count") or 0)
+            ))
+            comp_id = cursor.lastrowid
+            self.log_activity("company", comp_id, "note", f"Company created: {data.get('name')}", conn=conn)
+            return comp_id
+
+    def update_company(self, company_id: int, data: Dict[str, Any]) -> bool:
+        with get_db(self.db_path) as conn:
+            cursor = conn.cursor()
+            cursor.execute("""
+                UPDATE companies
+                SET name = ?, industry = ?, website = ?, phone = ?, email = ?, 
+                    address = ?, annual_revenue = ?, employee_count = ?, updated_at = CURRENT_TIMESTAMP
+                WHERE id = ?
+            """, (
+                data.get("name", "").strip(),
+                data.get("industry", "").strip(),
+                data.get("website", "").strip(),
+                data.get("phone", "").strip(),
+                data.get("email", "").strip(),
+                data.get("address", "").strip(),
+                float(data.get("annual_revenue") or 0.0),
+                int(data.get("employee_count") or 0),
+                company_id
+            ))
+            return cursor.rowcount > 0
+
+    def delete_company(self, company_id: int) -> bool:
+        with get_db(self.db_path) as conn:
+            cursor = conn.cursor()
+            cursor.execute("DELETE FROM companies WHERE id = ?", (company_id,))
+            return cursor.rowcount > 0
+
+    # ==========================================
+    # CONTACTS
+    # ==========================================
+    def list_contacts(self, search: str = None, company_id: int = None, status: str = None) -> List[Dict[str, Any]]:
+        with get_db(self.db_path) as conn:
+            cursor = conn.cursor()
+            query = """
+                SELECT c.*, cmp.name as company_name
+                FROM contacts c
+                LEFT JOIN companies cmp ON c.company_id = cmp.id
+                WHERE 1=1
+            """
+            params = []
+            if search:
+                query += " AND (c.first_name LIKE ? OR c.last_name LIKE ? OR c.email LIKE ? OR cmp.name LIKE ?)"
+                term = f"%{search}%"
+                params.extend([term, term, term, term])
+            if company_id:
+                query += " AND c.company_id = ?"
+                params.append(company_id)
+            if status:
+                query += " AND c.status = ?"
+                params.append(status)
+            query += " ORDER BY c.first_name ASC, c.last_name ASC"
+            cursor.execute(query, params)
+            return [dict(row) for row in cursor.fetchall()]
+
+    def get_contact(self, contact_id: int) -> Optional[Dict[str, Any]]:
+        with get_db(self.db_path) as conn:
+            cursor = conn.cursor()
+            cursor.execute("""
+                SELECT c.*, cmp.name as company_name
+                FROM contacts c
+                LEFT JOIN companies cmp ON c.company_id = cmp.id
+                WHERE c.id = ?
+            """, (contact_id,))
+            row = cursor.fetchone()
+            if not row:
+                return None
+            data = dict(row)
+            cursor.execute("SELECT * FROM deals WHERE contact_id = ? ORDER BY created_at DESC", (contact_id,))
+            data["deals"] = [dict(d) for d in cursor.fetchall()]
+            cursor.execute("SELECT * FROM activities WHERE entity_type = 'contact' AND entity_id = ? ORDER BY created_at DESC", (contact_id,))
+            data["activities"] = [dict(a) for a in cursor.fetchall()]
+            return data
+
+    def create_contact(self, data: Dict[str, Any]) -> int:
+        with get_db(self.db_path) as conn:
+            cursor = conn.cursor()
+            cursor.execute("""
+                INSERT INTO contacts (first_name, last_name, company_id, email, phone, title, status, notes)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """, (
+                data.get("first_name", "").strip(),
+                data.get("last_name", "").strip(),
+                data.get("company_id") if data.get("company_id") else None,
+                data.get("email", "").strip(),
+                data.get("phone", "").strip(),
+                data.get("title", "").strip(),
+                data.get("status", "Active"),
+                data.get("notes", "").strip()
+            ))
+            cid = cursor.lastrowid
+            self.log_activity("contact", cid, "note", f"Contact added: {data.get('first_name')} {data.get('last_name')}", conn=conn)
+            return cid
+
+    def update_contact(self, contact_id: int, data: Dict[str, Any]) -> bool:
+        with get_db(self.db_path) as conn:
+            cursor = conn.cursor()
+            cursor.execute("""
+                UPDATE contacts
+                SET first_name = ?, last_name = ?, company_id = ?, email = ?, phone = ?, 
+                    title = ?, status = ?, notes = ?, updated_at = CURRENT_TIMESTAMP
+                WHERE id = ?
+            """, (
+                data.get("first_name", "").strip(),
+                data.get("last_name", "").strip(),
+                data.get("company_id") if data.get("company_id") else None,
+                data.get("email", "").strip(),
+                data.get("phone", "").strip(),
+                data.get("title", "").strip(),
+                data.get("status", "Active"),
+                data.get("notes", "").strip(),
+                contact_id
+            ))
+            return cursor.rowcount > 0
+
+    def delete_contact(self, contact_id: int) -> bool:
+        with get_db(self.db_path) as conn:
+            cursor = conn.cursor()
+            cursor.execute("DELETE FROM contacts WHERE id = ?", (contact_id,))
+            return cursor.rowcount > 0
+
+    # ==========================================
+    # DEALS & PIPELINE
+    # ==========================================
+    def list_deals(self, stage: str = None, company_id: int = None, contact_id: int = None, search: str = None) -> List[Dict[str, Any]]:
+        with get_db(self.db_path) as conn:
+            cursor = conn.cursor()
+            query = """
+                SELECT d.*, 
+                       cmp.name as company_name,
+                       (cnt.first_name || ' ' || cnt.last_name) as contact_name,
+                       cnt.email as contact_email
+                FROM deals d
+                LEFT JOIN companies cmp ON d.company_id = cmp.id
+                LEFT JOIN contacts cnt ON d.contact_id = cnt.id
+                WHERE 1=1
+            """
+            params = []
+            if stage:
+                query += " AND d.stage = ?"
+                params.append(stage)
+            if company_id:
+                query += " AND d.company_id = ?"
+                params.append(company_id)
+            if contact_id:
+                query += " AND d.contact_id = ?"
+                params.append(contact_id)
+            if search:
+                query += " AND (d.title LIKE ? OR cmp.name LIKE ? OR cnt.first_name LIKE ? OR cnt.last_name LIKE ?)"
+                term = f"%{search}%"
+                params.extend([term, term, term, term])
+            query += " ORDER BY d.created_at DESC"
+            cursor.execute(query, params)
+            return [dict(row) for row in cursor.fetchall()]
+
+    def get_deal(self, deal_id: int) -> Optional[Dict[str, Any]]:
+        with get_db(self.db_path) as conn:
+            cursor = conn.cursor()
+            cursor.execute("""
+                SELECT d.*, 
+                       cmp.name as company_name,
+                       (cnt.first_name || ' ' || cnt.last_name) as contact_name,
+                       cnt.email as contact_email,
+                       cnt.phone as contact_phone
+                FROM deals d
+                LEFT JOIN companies cmp ON d.company_id = cmp.id
+                LEFT JOIN contacts cnt ON d.contact_id = cnt.id
+                WHERE d.id = ?
+            """, (deal_id,))
+            row = cursor.fetchone()
+            if not row:
+                return None
+            data = dict(row)
+            cursor.execute("SELECT * FROM activities WHERE entity_type = 'deal' AND entity_id = ? ORDER BY created_at DESC", (deal_id,))
+            data["activities"] = [dict(a) for a in cursor.fetchall()]
+            cursor.execute("SELECT * FROM tasks WHERE entity_type = 'deal' AND entity_id = ? ORDER BY due_date ASC", (deal_id,))
+            data["tasks"] = [dict(t) for t in cursor.fetchall()]
+            return data
+
+    def create_deal(self, data: Dict[str, Any]) -> int:
+        with get_db(self.db_path) as conn:
+            cursor = conn.cursor()
+            stage = data.get("stage", "Discovery")
+            prob = int(data.get("probability", 50))
+            if stage == "Closed Won":
+                prob = 100
+            elif stage == "Closed Lost":
+                prob = 0
+
+            cursor.execute("""
+                INSERT INTO deals (title, company_id, contact_id, stage, value, close_date, probability, notes)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """, (
+                data.get("title", "").strip(),
+                data.get("company_id") if data.get("company_id") else None,
+                data.get("contact_id") if data.get("contact_id") else None,
+                stage,
+                float(data.get("value") or 0.0),
+                data.get("close_date", ""),
+                prob,
+                data.get("notes", "").strip()
+            ))
+            did = cursor.lastrowid
+            self.log_activity("deal", did, "stage_change", f"Deal created in stage: {stage}", conn=conn)
+            return did
+
+    def update_deal(self, deal_id: int, data: Dict[str, Any]) -> bool:
+        with get_db(self.db_path) as conn:
+            cursor = conn.cursor()
+            cursor.execute("SELECT stage FROM deals WHERE id = ?", (deal_id,))
+            current = cursor.fetchone()
+            if not current:
+                return False
+            old_stage = current["stage"]
+            new_stage = data.get("stage", old_stage)
+
+            cursor.execute("""
+                UPDATE deals
+                SET title = ?, company_id = ?, contact_id = ?, stage = ?, value = ?, 
+                    close_date = ?, probability = ?, notes = ?, updated_at = CURRENT_TIMESTAMP
+                WHERE id = ?
+            """, (
+                data.get("title", "").strip(),
+                data.get("company_id") if data.get("company_id") else None,
+                data.get("contact_id") if data.get("contact_id") else None,
+                new_stage,
+                float(data.get("value") or 0.0),
+                data.get("close_date", ""),
+                int(data.get("probability", 50)),
+                data.get("notes", "").strip(),
+                deal_id
+            ))
+
+            if old_stage != new_stage:
+                self.log_activity("deal", deal_id, "stage_change", f"Deal stage changed from '{old_stage}' to '{new_stage}'", conn=conn)
+
+            return cursor.rowcount > 0
+
+    def update_deal_stage(self, deal_id: int, new_stage: str) -> bool:
+        if new_stage not in ALL_STAGES:
+            raise ValueError(f"Invalid stage: {new_stage}")
+        
+        prob = 50
+        if new_stage == "Discovery": prob = 25
+        elif new_stage == "Demo / Meeting": prob = 45
+        elif new_stage == "Proposal Sent": prob = 65
+        elif new_stage == "Negotiation": prob = 85
+        elif new_stage == "Closed Won": prob = 100
+        elif new_stage == "Closed Lost": prob = 0
+
+        with get_db(self.db_path) as conn:
+            cursor = conn.cursor()
+            cursor.execute("SELECT stage FROM deals WHERE id = ?", (deal_id,))
+            row = cursor.fetchone()
+            if not row:
+                return False
+            old_stage = row["stage"]
+            cursor.execute("""
+                UPDATE deals
+                SET stage = ?, probability = ?, updated_at = CURRENT_TIMESTAMP
+                WHERE id = ?
+            """, (new_stage, prob, deal_id))
+            
+            self.log_activity("deal", deal_id, "stage_change", f"Stage transitioned from '{old_stage}' to '{new_stage}'", conn=conn)
+            return True
+
+    def delete_deal(self, deal_id: int) -> bool:
+        with get_db(self.db_path) as conn:
+            cursor = conn.cursor()
+            cursor.execute("DELETE FROM deals WHERE id = ?", (deal_id,))
+            return cursor.rowcount > 0
+
+    def get_pipeline_summary(self) -> Dict[str, Any]:
+        all_deals = self.list_deals()
+        stages = {s: {"stage": s, "count": 0, "total_value": 0.0, "deals": []} for s in ALL_STAGES}
+
+        for deal in all_deals:
+            stage_name = deal["stage"]
+            if stage_name in stages:
+                stages[stage_name]["count"] += 1
+                stages[stage_name]["total_value"] += deal["value"]
+                stages[stage_name]["deals"].append(deal)
+
+        return {
+            "stages": list(stages.values()),
+            "total_deals": len(all_deals),
+            "total_value": sum(d["value"] for d in all_deals)
+        }
+
+    # ==========================================
+    # TASKS
+    # ==========================================
+    def list_tasks(self, status: str = None, priority: str = None) -> List[Dict[str, Any]]:
+        with get_db(self.db_path) as conn:
+            cursor = conn.cursor()
+            query = "SELECT * FROM tasks WHERE 1=1"
+            params = []
+            if status:
+                query += " AND status = ?"
+                params.append(status)
+            if priority:
+                query += " AND priority = ?"
+                params.append(priority)
+            query += " ORDER BY CASE WHEN status = 'Completed' THEN 1 ELSE 0 END, due_date ASC"
+            cursor.execute(query, params)
+            return [dict(row) for row in cursor.fetchall()]
+
+    def get_task(self, task_id: int) -> Optional[Dict[str, Any]]:
+        with get_db(self.db_path) as conn:
+            cursor = conn.cursor()
+            cursor.execute("SELECT * FROM tasks WHERE id = ?", (task_id,))
+            row = cursor.fetchone()
+            return dict(row) if row else None
+
+    def create_task(self, data: Dict[str, Any]) -> int:
+        with get_db(self.db_path) as conn:
+            cursor = conn.cursor()
+            cursor.execute("""
+                INSERT INTO tasks (title, due_date, priority, status, entity_type, entity_id, notes)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+            """, (
+                data.get("title", "").strip(),
+                data.get("due_date", ""),
+                data.get("priority", "Medium"),
+                data.get("status", "Pending"),
+                data.get("entity_type", ""),
+                data.get("entity_id") if data.get("entity_id") else None,
+                data.get("notes", "").strip()
+            ))
+            return cursor.lastrowid
+
+    def update_task(self, task_id: int, data: Dict[str, Any]) -> bool:
+        with get_db(self.db_path) as conn:
+            cursor = conn.cursor()
+            cursor.execute("""
+                UPDATE tasks
+                SET title = ?, due_date = ?, priority = ?, status = ?, 
+                    entity_type = ?, entity_id = ?, notes = ?, updated_at = CURRENT_TIMESTAMP
+                WHERE id = ?
+            """, (
+                data.get("title", "").strip(),
+                data.get("due_date", ""),
+                data.get("priority", "Medium"),
+                data.get("status", "Pending"),
+                data.get("entity_type", ""),
+                data.get("entity_id") if data.get("entity_id") else None,
+                data.get("notes", "").strip(),
+                task_id
+            ))
+            return cursor.rowcount > 0
+
+    def toggle_task(self, task_id: int) -> Dict[str, Any]:
+        with get_db(self.db_path) as conn:
+            cursor = conn.cursor()
+            cursor.execute("SELECT status FROM tasks WHERE id = ?", (task_id,))
+            row = cursor.fetchone()
+            if not row:
+                raise ValueError("Task not found")
+            new_status = "Pending" if row["status"] == "Completed" else "Completed"
+            cursor.execute("UPDATE tasks SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?", (new_status, task_id))
+            return {"task_id": task_id, "status": new_status}
+
+    def delete_task(self, task_id: int) -> bool:
+        with get_db(self.db_path) as conn:
+            cursor = conn.cursor()
+            cursor.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
+            return cursor.rowcount > 0
+
+    # ==========================================
+    # ACTIVITIES
+    # ==========================================
+    def log_activity(self, entity_type: str, entity_id: int, activity_type: str, summary: str, details: str = "", conn: sqlite3.Connection = None) -> int:
+        if conn is not None:
+            cursor = conn.cursor()
+            cursor.execute("""
+                INSERT INTO activities (entity_type, entity_id, activity_type, summary, details)
+                VALUES (?, ?, ?, ?, ?)
+            """, (entity_type, entity_id, activity_type, summary, details))
+            return cursor.lastrowid
+
+        with get_db(self.db_path) as c:
+            cursor = c.cursor()
+            cursor.execute("""
+                INSERT INTO activities (entity_type, entity_id, activity_type, summary, details)
+                VALUES (?, ?, ?, ?, ?)
+            """, (entity_type, entity_id, activity_type, summary, details))
+            return cursor.lastrowid
+
+    def list_activities(self, entity_type: str = None, entity_id: int = None, limit: int = 50) -> List[Dict[str, Any]]:
+        with get_db(self.db_path) as conn:
+            cursor = conn.cursor()
+            query = "SELECT * FROM activities WHERE 1=1"
+            params = []
+            if entity_type:
+                query += " AND entity_type = ?"
+                params.append(entity_type)
+            if entity_id:
+                query += " AND entity_id = ?"
+                params.append(entity_id)
+            query += " ORDER BY created_at DESC LIMIT ?"
+            params.append(limit)
+            cursor.execute(query, params)
+            return [dict(row) for row in cursor.fetchall()]
+
+    # ==========================================
+    # DASHBOARD ANALYTICS
+    # ==========================================
+    def get_dashboard_stats(self) -> Dict[str, Any]:
+        with get_db(self.db_path) as conn:
+            cursor = conn.cursor()
+
+            cursor.execute("SELECT COALESCE(SUM(value), 0.0), COUNT(*) FROM deals WHERE stage NOT IN ('Closed Won', 'Closed Lost')")
+            pipe_val, active_deals_count = cursor.fetchone()
+
+            cursor.execute("SELECT COALESCE(SUM(value), 0.0), COUNT(*) FROM deals WHERE stage = 'Closed Won'")
+            won_val, won_count = cursor.fetchone()
+
+            cursor.execute("SELECT COUNT(*) FROM deals WHERE stage = 'Closed Lost'")
+            lost_count = cursor.fetchone()[0]
+
+            total_closed = won_count + lost_count
+            win_rate = round((won_count / total_closed * 100), 1) if total_closed > 0 else 0.0
+
+            cursor.execute("SELECT COUNT(*) FROM leads WHERE status != 'Not Interested'")
+            open_leads_count = cursor.fetchone()[0]
+
+            cursor.execute("SELECT COUNT(*) FROM contacts")
+            total_contacts = cursor.fetchone()[0]
+
+            cursor.execute("SELECT COUNT(*) FROM tasks WHERE status != 'Completed'")
+            pending_tasks = cursor.fetchone()[0]
+
+            cursor.execute("SELECT stage, COUNT(*) as count, COALESCE(SUM(value), 0.0) as total_val FROM deals GROUP BY stage")
+            stage_rows = {r["stage"]: {"count": r["count"], "value": r["total_val"]} for r in cursor.fetchall()}
+            stages_breakdown = [
+                {
+                    "stage": s,
+                    "count": stage_rows.get(s, {}).get("count", 0),
+                    "value": stage_rows.get(s, {}).get("value", 0.0)
+                }
+                for s in ALL_STAGES
+            ]
+
+            cursor.execute("SELECT status, COUNT(*) as count FROM leads GROUP BY status ORDER BY count DESC")
+            lead_sources = [dict(r) for r in cursor.fetchall()]
+
+            cursor.execute("SELECT * FROM activities ORDER BY created_at DESC LIMIT 8")
+            recent_activities = [dict(r) for r in cursor.fetchall()]
+
+            cursor.execute("SELECT * FROM tasks WHERE status != 'Completed' ORDER BY due_date ASC LIMIT 5")
+            urgent_tasks = [dict(r) for r in cursor.fetchall()]
+
+            return {
+                "active_pipeline_value": pipe_val,
+                "won_revenue": won_val,
+                "active_deals_count": active_deals_count,
+                "won_deals_count": won_count,
+                "lost_deals_count": lost_count,
+                "win_rate_percent": win_rate,
+                "open_leads_count": open_leads_count,
+                "total_contacts_count": total_contacts,
+                "pending_tasks_count": pending_tasks,
+                "stages_breakdown": stages_breakdown,
+                "lead_sources": lead_sources,
+                "recent_activities": recent_activities,
+                "urgent_tasks": urgent_tasks
+            }
+
+    # ==========================================
+    # CSV EXPORTS
+    # ==========================================
+    def export_csv(self, entity: str) -> str:
+        output = io.StringIO()
+        writer = csv.writer(output)
+
+        if entity == "leads":
+            records = self.list_leads()
+            writer.writerow(["ID", "Name", "Mobile No", "Email", "Company", "Assigned Agent", "Status", "Follow-up Schedule", "Calls Made", "Notes", "Created At"])
+            for r in records:
+                writer.writerow([r["id"], r["name"], r["phone"], r["email"], r["company"], r.get("assigned_agent_name", "Unassigned"), r["status"], r["followup_datetime"], r["call_count"], r["notes"], r["created_at"]])
+        elif entity == "contacts":
+            records = self.list_contacts()
+            writer.writerow(["ID", "First Name", "Last Name", "Company", "Email", "Phone", "Title", "Status", "Notes", "Created At"])
+            for r in records:
+                writer.writerow([r["id"], r["first_name"], r["last_name"], r.get("company_name", ""), r["email"], r["phone"], r["title"], r["status"], r["notes"], r["created_at"]])
+        elif entity == "deals":
+            records = self.list_deals()
+            writer.writerow(["ID", "Title", "Company", "Contact", "Stage", "Value", "Close Date", "Probability %", "Notes", "Created At"])
+            for r in records:
+                writer.writerow([r["id"], r["title"], r.get("company_name", ""), r.get("contact_name", ""), r["stage"], r["value"], r["close_date"], r["probability"], r["notes"], r["created_at"]])
+        elif entity == "companies":
+            records = self.list_companies()
+            writer.writerow(["ID", "Name", "Industry", "Website", "Phone", "Email", "Address", "Annual Revenue", "Employees", "Created At"])
+            for r in records:
+                writer.writerow([r["id"], r["name"], r["industry"], r["website"], r["phone"], r["email"], r["address"], r["annual_revenue"], r["employee_count"], r["created_at"]])
+        else:
+            raise ValueError(f"Unknown entity for CSV export: {entity}")
+
+        return output.getvalue()

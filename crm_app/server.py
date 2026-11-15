@@ -1,0 +1,481 @@
+"""
+Multi-threaded HTTP Server providing JSON REST APIs and Static Asset Serving for Telecalling & CRM.
+Supports Authentication, Lead Assignment, One-Tap Calling status, and Follow-up scheduling.
+"""
+import os
+import sys
+import json
+import urllib.parse
+from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
+from typing import Dict, Any, Optional
+
+from .database import get_db_path, reset_database, init_db
+from .repository import CRMRepository
+
+STATIC_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "static"))
+
+class CRMRequestHandler(SimpleHTTPRequestHandler):
+    repo: CRMRepository = None
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, directory=STATIC_DIR, **kwargs)
+
+    def _get_current_user(self) -> Optional[Dict[str, Any]]:
+        """Extract user from Authorization header or query parameter."""
+        auth_hdr = self.headers.get("Authorization", "")
+        token = ""
+        if auth_hdr.startswith("Bearer "):
+            token = auth_hdr[7:].strip()
+        if not token:
+            parsed = urllib.parse.urlparse(self.path)
+            q = urllib.parse.parse_qs(parsed.query)
+            token = q.get("token", [""])[0]
+
+        if token:
+            return self.repo.get_user_by_token(token)
+        return None
+
+    def _send_json(self, status: int, data: Any):
+        body = json.dumps(data, default=str).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _send_error_json(self, status: int, message: str):
+        self._send_json(status, {"error": message, "success": False})
+
+    def _send_csv(self, filename: str, csv_content: str):
+        body = csv_content.encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/csv; charset=utf-8")
+        self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _read_json_body(self) -> Dict[str, Any]:
+        content_len = int(self.headers.get("Content-Length", 0))
+        if content_len == 0:
+            return {}
+        raw = self.rfile.read(content_len).decode("utf-8")
+        try:
+            return json.loads(raw)
+        except json.JSONDecodeError:
+            return {}
+
+    def do_OPTIONS(self):
+        self.send_response(200)
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+        self.end_headers()
+
+    # =========================================================================
+    # GET REQUESTS
+    # =========================================================================
+    def do_GET(self):
+        parsed = urllib.parse.urlparse(self.path)
+        path = parsed.path
+        query = urllib.parse.parse_qs(parsed.query)
+        q = {k: v[0] for k, v in query.items()}
+
+        if not path.startswith("/api/"):
+            local_path = os.path.join(STATIC_DIR, path.lstrip("/"))
+            if not os.path.exists(local_path) and "." not in path:
+                self.path = "/index.html"
+            return super().do_GET()
+
+        try:
+            current_user = self._get_current_user()
+
+            # HEALTHCHECK (For Docker & Cloud Platforms)
+            if path in ("/api/health", "/health"):
+                return self._send_json(200, {"status": "ok", "service": "telecall-crm"})
+
+            # AUTH: Check current user session
+            if path == "/api/auth/me":
+                if not current_user:
+                    return self._send_json(200, {"authenticated": False, "user": None})
+                return self._send_json(200, {"authenticated": True, "user": current_user})
+
+            # AGENTS LIST
+            if path == "/api/agents":
+                agents = self.repo.list_agents()
+                return self._send_json(200, agents)
+
+            # TELECALLING: Stats
+            if path == "/api/telecalling/stats":
+                agent_id = None
+                if current_user and current_user.get("role") == "agent":
+                    agent_id = current_user["id"]
+                elif q.get("agent_id"):
+                    agent_id = int(q["agent_id"])
+                stats = self.repo.get_telecalling_stats(agent_id=agent_id)
+                return self._send_json(200, stats)
+
+            # TELECALLING: Leads
+            if path in ("/api/telecalling/leads", "/api/leads"):
+                agent_id = None
+                if current_user and current_user.get("role") == "agent":
+                    agent_id = current_user["id"]
+                elif q.get("agent_id"):
+                    agent_id = int(q["agent_id"])
+
+                status = q.get("status")
+                search = q.get("search")
+                only_followups = q.get("only_followups", "").lower() in ("true", "1")
+                leads = self.repo.list_leads(agent_id=agent_id, status=status, search=search, only_followups=only_followups)
+                return self._send_json(200, leads)
+
+            # TELECALLING: Follow-ups
+            if path == "/api/telecalling/followups":
+                agent_id = None
+                if current_user and current_user.get("role") == "agent":
+                    agent_id = current_user["id"]
+                elif q.get("agent_id"):
+                    agent_id = int(q["agent_id"])
+                followups = self.repo.list_leads(agent_id=agent_id, only_followups=True)
+                return self._send_json(200, followups)
+
+            # DASHBOARD STATS
+            if path == "/api/dashboard/stats":
+                data = self.repo.get_dashboard_stats()
+                return self._send_json(200, data)
+
+            # EXPORTS
+            if path.startswith("/api/export/"):
+                entity = path.replace("/api/export/", "").strip()
+                csv_text = self.repo.export_csv(entity)
+                return self._send_csv(f"crm_{entity}_{os.getpid()}.csv", csv_text)
+
+            # SPECIFIC LEAD
+            if path.startswith("/api/leads/") or path.startswith("/api/telecalling/leads/"):
+                lid = int(path.split("/")[-1])
+                lead = self.repo.get_lead(lid)
+                if not lead:
+                    return self._send_error_json(404, "Lead not found")
+                return self._send_json(200, lead)
+
+            # COMPANIES
+            if path == "/api/companies":
+                data = self.repo.list_companies(search=q.get("search"))
+                return self._send_json(200, data)
+            
+            if path.startswith("/api/companies/"):
+                cid = int(path.split("/")[-1])
+                comp = self.repo.get_company(cid)
+                if not comp:
+                    return self._send_error_json(404, "Company not found")
+                return self._send_json(200, comp)
+
+            # CONTACTS
+            if path == "/api/contacts":
+                cid = int(q.get("company_id")) if q.get("company_id") else None
+                data = self.repo.list_contacts(search=q.get("search"), company_id=cid, status=q.get("status"))
+                return self._send_json(200, data)
+
+            if path.startswith("/api/contacts/"):
+                cid = int(path.split("/")[-1])
+                contact = self.repo.get_contact(cid)
+                if not contact:
+                    return self._send_error_json(404, "Contact not found")
+                return self._send_json(200, contact)
+
+            # DEALS & PIPELINE
+            if path == "/api/deals/pipeline":
+                summary = self.repo.get_pipeline_summary()
+                return self._send_json(200, summary)
+
+            if path == "/api/deals":
+                cid = int(q.get("company_id")) if q.get("company_id") else None
+                cnt_id = int(q.get("contact_id")) if q.get("contact_id") else None
+                data = self.repo.list_deals(stage=q.get("stage"), company_id=cid, contact_id=cnt_id, search=q.get("search"))
+                return self._send_json(200, data)
+
+            if path.startswith("/api/deals/"):
+                did = int(path.split("/")[-1])
+                deal = self.repo.get_deal(did)
+                if not deal:
+                    return self._send_error_json(404, "Deal not found")
+                return self._send_json(200, deal)
+
+            # TASKS
+            if path == "/api/tasks":
+                data = self.repo.list_tasks(status=q.get("status"), priority=q.get("priority"))
+                return self._send_json(200, data)
+
+            if path.startswith("/api/tasks/"):
+                tid = int(path.split("/")[-1])
+                task = self.repo.get_task(tid)
+                if not task:
+                    return self._send_error_json(404, "Task not found")
+                return self._send_json(200, task)
+
+            # ACTIVITIES
+            if path == "/api/activities":
+                etype = q.get("entity_type")
+                eid = int(q.get("entity_id")) if q.get("entity_id") else None
+                limit = int(q.get("limit", 50))
+                data = self.repo.list_activities(entity_type=etype, entity_id=eid, limit=limit)
+                return self._send_json(200, data)
+
+            return self._send_error_json(404, f"API endpoint not found: {path}")
+
+        except Exception as e:
+            return self._send_error_json(500, str(e))
+
+    # =========================================================================
+    # POST REQUESTS
+    # =========================================================================
+    def do_POST(self):
+        parsed = urllib.parse.urlparse(self.path)
+        path = parsed.path
+        body = self._read_json_body()
+        current_user = self._get_current_user()
+
+        try:
+            # AUTH: LOGIN
+            if path == "/api/auth/login":
+                username = body.get("username", "")
+                password = body.get("password", "")
+                if not username or not password:
+                    return self._send_error_json(400, "Username and password required")
+                res = self.repo.authenticate_user(username, password)
+                if not res:
+                    return self._send_error_json(401, "Invalid username or password")
+                return self._send_json(200, {"success": True, "token": res["token"], "user": res["user"]})
+
+            # AUTH: LOGOUT
+            if path == "/api/auth/logout":
+                auth_hdr = self.headers.get("Authorization", "")
+                token = auth_hdr[7:].strip() if auth_hdr.startswith("Bearer ") else body.get("token", "")
+                self.repo.logout_user(token)
+                return self._send_json(200, {"success": True})
+
+            # AGENTS: Create Agent
+            if path == "/api/agents":
+                username = body.get("username", "").strip()
+                password = body.get("password", "").strip()
+                full_name = body.get("full_name", "").strip()
+                if not username or not password or not full_name:
+                    return self._send_error_json(400, "Username, password and full name required")
+                aid = self.repo.create_agent(username, password, full_name)
+                return self._send_json(201, {"success": True, "agent_id": aid})
+
+            # TELECALLING: ONE-TAP CALL STATUS UPDATE
+            if (path.startswith("/api/telecalling/leads/") or path.startswith("/api/leads/")) and path.endswith("/call-status"):
+                parts = path.split("/")
+                lid = int(parts[parts.index("leads") + 1])
+                status = body.get("status", "Connected")
+                followup_datetime = body.get("followup_datetime", "")
+                notes = body.get("notes", "")
+                agent_id = current_user["id"] if current_user else 0
+
+                res = self.repo.update_call_status(lid, agent_id, status, followup_datetime=followup_datetime, notes=notes)
+                return self._send_json(200, {"success": True, "data": res})
+
+            if (path.startswith("/api/telecalling/leads/") or path.startswith("/api/leads/")) and path.endswith("/assign"):
+                parts = path.split("/")
+                lid = int(parts[parts.index("leads") + 1])
+                agent_id = body.get("agent_id")
+                ok = self.repo.assign_lead(lid, agent_id)
+                return self._send_json(200, {"success": ok})
+
+            # TELECALLING: AUTO-ASSIGN LEAD TO NEXT AVAILABLE AGENT
+            if (path.startswith("/api/telecalling/leads/") or path.startswith("/api/leads/")) and path.endswith("/auto-assign"):
+                parts = path.split("/")
+                lid = int(parts[parts.index("leads") + 1])
+                ag_id = self.repo.auto_assign_lead(lid)
+                return self._send_json(200, {"success": True, "assigned_agent_id": ag_id})
+
+            # LEADS: CREATE OR UPDATE LEAD (Admin or Agent)
+            if path in ("/api/telecalling/leads", "/api/leads"):
+                if body.get("id") and (body.get("action") == "update" or ("phone" in body and "email" in body)):
+                    lid = int(body["id"])
+                    ok = self.repo.update_lead(lid, body, current_user=current_user)
+                    return self._send_json(200, {"success": ok, "id": lid})
+
+                if not body.get("name"):
+                    return self._send_error_json(400, "Lead name is required")
+                new_id = self.repo.create_lead(body)
+                return self._send_json(201, {"id": new_id, "success": True})
+
+            # CONVERT LEAD
+            if path.startswith("/api/leads/") and path.endswith("/convert"):
+                lid = int(path.split("/")[3])
+                deal_title = body.get("deal_title")
+                deal_stage = body.get("deal_stage", "Discovery")
+                result = self.repo.convert_lead(lid, deal_title=deal_title, deal_stage=deal_stage)
+                return self._send_json(200, {"success": True, "data": result})
+
+            # RESET DATABASE
+            if path == "/api/database/reset":
+                reset_database(self.repo.db_path)
+                return self._send_json(200, {"success": True, "message": "Database reset with telecalling fixtures."})
+
+            # COMPANIES
+            if path == "/api/companies":
+                if not body.get("name"):
+                    return self._send_error_json(400, "Company name is required")
+                new_id = self.repo.create_company(body)
+                return self._send_json(201, {"id": new_id, "success": True})
+
+            # CONTACTS
+            if path == "/api/contacts":
+                if not body.get("first_name"):
+                    return self._send_error_json(400, "First name is required")
+                new_id = self.repo.create_contact(body)
+                return self._send_json(201, {"id": new_id, "success": True})
+
+            # DEALS
+            if path == "/api/deals":
+                if not body.get("title"):
+                    return self._send_error_json(400, "Deal title is required")
+                new_id = self.repo.create_deal(body)
+                return self._send_json(201, {"id": new_id, "success": True})
+
+            # TASKS
+            if path == "/api/tasks":
+                if not body.get("title"):
+                    return self._send_error_json(400, "Task title is required")
+                new_id = self.repo.create_task(body)
+                return self._send_json(201, {"id": new_id, "success": True})
+
+            # TOGGLE TASK
+            if path.startswith("/api/tasks/") and path.endswith("/toggle"):
+                tid = int(path.split("/")[3])
+                res = self.repo.toggle_task(tid)
+                return self._send_json(200, {"success": True, "data": res})
+
+            # ACTIVITIES
+            if path == "/api/activities":
+                aid = self.repo.log_activity(
+                    body.get("entity_type", "lead"),
+                    int(body.get("entity_id", 0)),
+                    body.get("activity_type", "note"),
+                    body.get("summary", ""),
+                    body.get("details", "")
+                )
+                return self._send_json(201, {"id": aid, "success": True})
+
+            return self._send_error_json(404, f"API endpoint not found: {path}")
+
+        except Exception as e:
+            return self._send_error_json(500, str(e))
+
+    # =========================================================================
+    # PUT REQUESTS
+    # =========================================================================
+    def do_PUT(self):
+        parsed = urllib.parse.urlparse(self.path)
+        path = parsed.path
+        body = self._read_json_body()
+
+        current_user = self._get_current_user()
+
+        try:
+            # LEADS UPDATE (Supports /api/telecalling/leads/<id>, /api/leads/<id>, /api/telecalling/leads, /api/leads)
+            clean_path = path.rstrip("/")
+            if clean_path in ("/api/leads", "/api/telecalling/leads") or clean_path.startswith("/api/leads/") or clean_path.startswith("/api/telecalling/leads/"):
+                parts = clean_path.split("/")
+                lid = None
+                if len(parts) >= 3 and parts[-1].isdigit():
+                    lid = int(parts[-1])
+                elif body.get("id"):
+                    lid = int(body["id"])
+                elif body.get("lead_id"):
+                    lid = int(body["lead_id"])
+
+                if not lid:
+                    return self._send_error_json(400, "Lead ID is required for update")
+
+                ok = self.repo.update_lead(lid, body, current_user=current_user)
+                return self._send_json(200, {"success": ok, "id": lid})
+
+            if path.startswith("/api/deals/") and path.endswith("/stage"):
+                did = int(path.split("/")[3])
+                ok = self.repo.update_deal_stage(did, body.get("stage"))
+                return self._send_json(200, {"success": ok})
+
+            if path.startswith("/api/deals/"):
+                did = int(path.split("/")[-1])
+                ok = self.repo.update_deal(did, body)
+                return self._send_json(200, {"success": ok})
+
+            if path.startswith("/api/contacts/"):
+                cid = int(path.split("/")[-1])
+                ok = self.repo.update_contact(cid, body)
+                return self._send_json(200, {"success": ok})
+
+            if path.startswith("/api/companies/"):
+                cid = int(path.split("/")[-1])
+                ok = self.repo.update_company(cid, body)
+                return self._send_json(200, {"success": ok})
+
+            if path.startswith("/api/tasks/"):
+                tid = int(path.split("/")[-1])
+                ok = self.repo.update_task(tid, body)
+                return self._send_json(200, {"success": ok})
+
+            return self._send_error_json(404, f"API endpoint not found: {path}")
+
+        except PermissionError as pe:
+            return self._send_error_json(403, str(pe))
+        except Exception as e:
+            return self._send_error_json(500, str(e))
+
+    # =========================================================================
+    # DELETE REQUESTS
+    # =========================================================================
+    def do_DELETE(self):
+        parsed = urllib.parse.urlparse(self.path)
+        path = parsed.path
+
+        try:
+            if path.startswith("/api/leads/"):
+                lid = int(path.split("/")[-1])
+                ok = self.repo.delete_lead(lid)
+                return self._send_json(200, {"success": ok})
+
+            if path.startswith("/api/deals/"):
+                did = int(path.split("/")[-1])
+                ok = self.repo.delete_deal(did)
+                return self._send_json(200, {"success": ok})
+
+            if path.startswith("/api/companies/"):
+                cid = int(path.split("/")[-1])
+                ok = self.repo.delete_company(cid)
+                return self._send_json(200, {"success": ok})
+
+            if path.startswith("/api/contacts/"):
+                cid = int(path.split("/")[-1])
+                ok = self.repo.delete_contact(cid)
+                return self._send_json(200, {"success": ok})
+
+            if path.startswith("/api/tasks/"):
+                tid = int(path.split("/")[-1])
+                ok = self.repo.delete_task(tid)
+                return self._send_json(200, {"success": ok})
+
+            return self._send_error_json(404, f"API endpoint not found: {path}")
+
+        except Exception as e:
+            return self._send_error_json(500, str(e))
+
+
+def run_server(host: str = "127.0.0.1", port: int = 8050, db_path: str = None) -> ThreadingHTTPServer:
+    if db_path is None:
+        db_path = get_db_path()
+    
+    init_db(db_path, seed_if_empty=True)
+    CRMRequestHandler.repo = CRMRepository(db_path)
+
+    ThreadingHTTPServer.allow_reuse_address = True
+    server = ThreadingHTTPServer((host, port), CRMRequestHandler)
+    return server

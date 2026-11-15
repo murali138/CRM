@@ -1,0 +1,21 @@
+{
+  "id": "9eaa6813",
+  "title": "hi",
+  "updated_at": 1788517078.5220163,
+  "messages": [
+    {
+      "role": "user",
+      "content": "hi",
+      "timestamp": 1788517076.5132687,
+      "tool_calls": null,
+      "tool_results": null
+    },
+    {
+      "role": "model",
+      "content": "Hello! How can I help you today? Feel free to ask a question, request code execution, file operations, note-taking, or anything else you need.",
+      "timestamp": 1788517078.5217881,
+      "tool_calls": null,
+      "tool_results": null
+    }
+  ]
+}

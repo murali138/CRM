@@ -1,0 +1,13 @@
+﻿__pycache__/
+*.py[cod]
+*$py.class
+*.db-journal
+apk_build/
+classes.jar
+sources.txt
+debug.keystore
+.pytest_cache/
+*.log
+
+.env
+*.idsig

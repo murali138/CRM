@@ -1,0 +1,16 @@
+﻿# Render.com Blueprint: 1-Click Free Web Service Deployment
+services:
+  - type: web
+    name: telecall-crm
+    runtime: python
+    buildCommand: ""
+    startCommand: "python -u crm_app/app.py --no-browser"
+    plan: free
+    region: oregon
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.9
+      - key: ENVIRONMENT
+        value: production
+    healthCheckPath: /api/health
+    autoDeploy: true

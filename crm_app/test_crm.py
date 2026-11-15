@@ -1,0 +1,269 @@
+"""
+Automated unit & integration tests for Telecalling CRM.
+Tests user authentication, lead assignment, one-tap call status, follow-up scheduling, and REST APIs.
+"""
+import os
+import sys
+import json
+import time
+import urllib.request
+import urllib.error
+import threading
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+
+from crm_app.database import init_db, reset_database
+from crm_app.repository import CRMRepository
+from crm_app.server import run_server
+
+class TestTelecallRepository(unittest.TestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.db_path = os.path.join(self.temp_dir.name, "test_telecall.db")
+        init_db(self.db_path, seed_if_empty=True)
+        self.repo = CRMRepository(self.db_path)
+
+    def tearDown(self):
+        self.temp_dir.cleanup()
+
+    def test_authentication_flow(self):
+        # Admin login
+        admin_res = self.repo.authenticate_user("admin", "admin123")
+        self.assertIsNotNone(admin_res)
+        self.assertEqual(admin_res["user"]["role"], "admin")
+        self.assertTrue(bool(admin_res["token"]))
+
+        # Agent login
+        agent_res = self.repo.authenticate_user("agent1", "agent123")
+        self.assertIsNotNone(agent_res)
+        self.assertEqual(agent_res["user"]["role"], "agent")
+
+        # Invalid password
+        bad_res = self.repo.authenticate_user("admin", "wrong_password")
+        self.assertIsNone(bad_res)
+
+        # Token lookup
+        user = self.repo.get_user_by_token(agent_res["token"])
+        self.assertIsNotNone(user)
+        self.assertEqual(user["username"], "agent1")
+
+        # Logout
+        self.repo.logout_user(agent_res["token"])
+        self.assertIsNone(self.repo.get_user_by_token(agent_res["token"]))
+
+    def test_agent_creation(self):
+        aid = self.repo.create_agent("agent_test", "pass123", "Test Telecaller")
+        self.assertIsInstance(aid, int)
+
+        agents = self.repo.list_agents()
+        usernames = [a["username"] for a in agents]
+        self.assertIn("agent_test", usernames)
+
+    def test_lead_creation_and_assignment(self):
+        # Create lead with Name, Mobile No, Email ID, assigned to agent1 (ID 2)
+        lid = self.repo.create_lead({
+            "name": "Manish Sharma",
+            "phone": "+91 98888 77777",
+            "email": "manish@example.com",
+            "assigned_agent_id": 2,
+            "status": "New"
+        })
+        self.assertIsInstance(lid, int)
+
+        # Agent 1 should see this lead
+        agent_leads = self.repo.list_leads(agent_id=2)
+        lead_ids = [l["id"] for l in agent_leads]
+        self.assertIn(lid, lead_ids)
+
+        # Agent 2 (ID 3) should NOT see this lead
+        agent2_leads = self.repo.list_leads(agent_id=3)
+        self.assertNotIn(lid, [l["id"] for l in agent2_leads])
+
+    def test_one_tap_call_status_and_followup(self):
+        lid = self.repo.create_lead({
+            "name": "Geeta Patel",
+            "phone": "+91 97777 66666",
+            "email": "geeta@example.com",
+            "assigned_agent_id": 2,
+            "status": "New"
+        })
+
+        # Agent calls lead and marks status 'Interested' with a scheduled follow-up
+        followup_time = "2026-11-18 14:00"
+        res = self.repo.update_call_status(
+            lead_id=lid,
+            agent_id=2,
+            status="Interested",
+            followup_datetime=followup_time,
+            notes="Customer wants commercial proposal before calling."
+        )
+
+        self.assertEqual(res["status"], "Interested")
+        self.assertEqual(res["call_count"], 1)
+
+        # Check lead in DB
+        lead = self.repo.get_lead(lid)
+        self.assertEqual(lead["status"], "Interested")
+        self.assertEqual(lead["followup_datetime"], followup_time)
+        self.assertIn("Customer wants commercial proposal", lead["notes"])
+
+        # Check follow-ups listing
+        followups = self.repo.list_leads(agent_id=2, only_followups=True)
+        self.assertTrue(any(f["id"] == lid for f in followups))
+
+    def test_telecalling_stats(self):
+        stats = self.repo.get_telecalling_stats()
+        self.assertIn("total_leads", stats)
+        self.assertIn("new_leads", stats)
+        self.assertIn("connected_leads", stats)
+        self.assertIn("interested_leads", stats)
+        self.assertIn("not_interested_leads", stats)
+        self.assertGreater(stats["total_leads"], 0)
+
+
+class TestTelecallRestApi(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temp_dir = tempfile.TemporaryDirectory()
+        cls.db_path = os.path.join(cls.temp_dir.name, "api_telecall.db")
+        cls.port = 8299
+        cls.server = run_server(host="127.0.0.1", port=cls.port, db_path=cls.db_path)
+        cls.repo = CRMRepository(cls.db_path)
+        cls.server_thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
+        cls.server_thread.start()
+        time.sleep(0.3)
+        cls.base_url = f"http://127.0.0.1:{cls.port}"
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+        cls.temp_dir.cleanup()
+
+    def _request(self, method, path, data=None, token=None):
+        url = f"{self.base_url}{path}"
+        req = urllib.request.Request(url, method=method)
+        if token:
+            req.add_header("Authorization", f"Bearer {token}")
+        if data is not None:
+            body = json.dumps(data).encode("utf-8")
+            req.add_header("Content-Type", "application/json")
+            req.data = body
+        with urllib.request.urlopen(req) as resp:
+            content = resp.read().decode("utf-8")
+            return resp.status, json.loads(content)
+
+    def test_api_login_and_auth_me(self):
+        # Login as Agent 1
+        status, res = self._request("POST", "/api/auth/login", {"username": "agent1", "password": "agent123"})
+        self.assertEqual(status, 200)
+        self.assertTrue(res["success"])
+        token = res["token"]
+
+        # Auth me
+        status, me = self._request("GET", "/api/auth/me", token=token)
+        self.assertEqual(status, 200)
+        self.assertTrue(me["authenticated"])
+        self.assertEqual(me["user"]["username"], "agent1")
+
+    def test_api_lead_entry_and_call_status(self):
+        # Admin login
+        _, admin_auth = self._request("POST", "/api/auth/login", {"username": "admin", "password": "admin123"})
+        admin_token = admin_auth["token"]
+
+        # Admin enters lead
+        status, lead_res = self._request("POST", "/api/telecalling/leads", {
+            "name": "Sunil Narine",
+            "phone": "+91 99999 88888",
+            "email": "sunil@cricket.in",
+            "assigned_agent_id": 2
+        }, token=admin_token)
+        self.assertEqual(status, 201)
+        lead_id = lead_res["id"]
+
+        # Agent 1 updates status to Interested with follow-up date and time
+        _, agent_auth = self._request("POST", "/api/auth/login", {"username": "agent1", "password": "agent123"})
+        agent_token = agent_auth["token"]
+
+        status, update_res = self._request("POST", f"/api/telecalling/leads/{lead_id}/call-status", {
+            "status": "Interested",
+            "followup_datetime": "2026-11-19 16:30",
+            "notes": "Discussed package, requested follow-up on Thursday 4:30 PM."
+        }, token=agent_token)
+        self.assertEqual(status, 200)
+        self.assertTrue(update_res["success"])
+        self.assertEqual(update_res["data"]["status"], "Interested")
+
+
+    def test_auto_assignment_when_unassigned(self):
+        # Admin creates lead without specifying assigned_agent_id
+        _, admin_auth = self._request("POST", "/api/auth/login", {"username": "admin", "password": "admin123"})
+        status, lead_res = self._request("POST", "/api/telecalling/leads", {
+            "name": "Auto Assigned Customer",
+            "phone": "+91 91234 56789",
+            "email": "auto@example.com"
+            # No assigned_agent_id provided!
+        }, token=admin_auth["token"])
+        self.assertEqual(status, 201)
+        lead_id = lead_res["id"]
+
+        # Check lead in DB
+        lead = self.repo.get_lead(lead_id)
+        self.assertIsNotNone(lead["assigned_agent_id"])
+        # Must be either Agent 1 (ID 2) or Agent 2 (ID 3)
+        self.assertIn(lead["assigned_agent_id"], [2, 3])
+
+    def test_admin_only_lead_identity_update(self):
+        # 1. Create a lead
+        _, admin_auth = self._request("POST", "/api/auth/login", {"username": "admin", "password": "admin123"})
+        _, lead_res = self._request("POST", "/api/telecalling/leads", {
+            "name": "Original Name",
+            "phone": "+91 90000 11111",
+            "email": "orig@example.com",
+            "assigned_agent_id": 2
+        }, token=admin_auth["token"])
+        lid = lead_res["id"]
+
+        # 2. Agent 1 attempts to change lead name/phone/email -> MUST BE 403 FORBIDDEN
+        _, agent_auth = self._request("POST", "/api/auth/login", {"username": "agent1", "password": "agent123"})
+        try:
+            self._request("PUT", f"/api/telecalling/leads/{lid}", {
+                "name": "Hacked Name by Agent",
+                "phone": "+91 99999 99999",
+                "email": "hacked@example.com"
+            }, token=agent_auth["token"])
+            self.fail("Agent should NOT be allowed to update lead name, phone, or email!")
+        except urllib.error.HTTPError as e:
+            self.assertEqual(e.code, 403)
+
+        # 3. Admin updates lead name/phone/email -> MUST SUCCEED (200)
+        status, res = self._request("PUT", f"/api/telecalling/leads/{lid}", {
+            "name": "Admin Corrected Name",
+            "phone": "+91 98888 22222",
+            "email": "corrected@example.com"
+        }, token=admin_auth["token"])
+        self.assertEqual(status, 200)
+        self.assertTrue(res["success"])
+
+        updated_lead = self.repo.get_lead(lid)
+        self.assertEqual(updated_lead["name"], "Admin Corrected Name")
+        self.assertEqual(updated_lead["phone"], "+91 98888 22222")
+        self.assertEqual(updated_lead["email"], "corrected@example.com")
+
+        # 4. Admin updates lead using /api/telecalling/leads with ID in JSON body
+        status, res = self._request("PUT", "/api/telecalling/leads", {
+            "id": lid,
+            "name": "Second Update Via Base Route",
+            "phone": "+91 91111 22222",
+            "email": "base@example.com"
+        }, token=admin_auth["token"])
+        self.assertEqual(status, 200)
+        self.assertTrue(res["success"])
+        re_updated = self.repo.get_lead(lid)
+        self.assertEqual(re_updated["name"], "Second Update Via Base Route")
+
+
+if __name__ == "__main__":
+    unittest.main()

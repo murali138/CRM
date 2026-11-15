@@ -1,0 +1,720 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DEM Arch — Contemporary Architecture & Spatial Design</title>
+  <meta name="description" content="DEM Arch is an international architecture and spatial design studio sculpting timeless, sustainable, and monumental built environments." />
+  
+  <!-- Preconnect Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&family=Syne:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  
+  <!-- Custom Stylesheet -->
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Architectural Subtle Grid Background -->
+  <div class="arch-grid-bg" aria-hidden="true"></div>
+
+  <!-- Header & Navigation -->
+  <header class="navbar">
+    <div class="container nav-container">
+      <a href="#hero" class="brand-logo" aria-label="DEM Arch Home">
+        <div class="logo-monogram">D</div>
+        <div class="logo-text">
+          <span class="brand-name">DEM ARCH</span>
+          <span class="brand-sub">STUDIO DE DESIGN</span>
+        </div>
+      </a>
+
+      <!-- Desktop Nav Links -->
+      <ul class="nav-links">
+        <li><a href="#projects" class="nav-link">Projects</a></li>
+        <li><a href="#philosophy" class="nav-link">Philosophy</a></li>
+        <li><a href="#blueprint" class="nav-link">Blueprint Lab</a></li>
+        <li><a href="#services" class="nav-link">Services</a></li>
+        <li><a href="#estimator" class="nav-link">Cost Estimator</a></li>
+        <li><a href="#awards" class="nav-link">Awards</a></li>
+        <li><a href="#contact" class="nav-link">Contact</a></li>
+      </ul>
+
+      <!-- Action Button -->
+      <div class="nav-actions">
+        <a href="#contact" class="btn btn-gold btn-desktop">Book Consultation</a>
+        <button class="menu-toggle" id="menuToggle" aria-label="Open mobile navigation">
+          ☰
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Mobile Menu Drawer -->
+  <div class="mobile-drawer" id="mobileDrawer">
+    <button class="drawer-close" id="drawerClose" aria-label="Close navigation">✕</button>
+    <ul class="drawer-links">
+      <li><a href="#hero" class="drawer-link">Home</a></li>
+      <li><a href="#projects" class="drawer-link">Projects</a></li>
+      <li><a href="#philosophy" class="drawer-link">Philosophy</a></li>
+      <li><a href="#blueprint" class="drawer-link">Blueprint Lab</a></li>
+      <li><a href="#services" class="drawer-link">Services</a></li>
+      <li><a href="#estimator" class="drawer-link">Cost Estimator</a></li>
+      <li><a href="#awards" class="drawer-link">Awards</a></li>
+      <li><a href="#contact" class="drawer-link">Contact</a></li>
+    </ul>
+    <div style="margin-top: 2.5rem;">
+      <a href="#contact" class="btn btn-gold">Book Consultation</a>
+    </div>
+  </div>
+
+  <!-- Hero Section -->
+  <section class="hero-section" id="hero">
+    <div class="hero-bg-wrapper">
+      <img 
+        class="hero-bg-img" 
+        src="https://images.unsplash.com/photo-1513694203232-719a280e022f?auto=format&fit=crop&w=2000&q=85" 
+        alt="DEM Arch Landmark Architecture" 
+      />
+      <div class="hero-gradient-overlay"></div>
+    </div>
+
+    <div class="container hero-content">
+      <div class="hero-badge">
+        <span class="hero-badge-dot"></span>
+        <span class="hero-badge-text">International Architecture & Spatial Design</span>
+      </div>
+
+      <h1 class="hero-headline">
+        Sculpting Space.<br />
+        <span>Defining Futures.</span>
+      </h1>
+
+      <p class="hero-description">
+        DEM Arch is a visionary architectural practice dedicated to crafting monumental residences, civic landmarks, and biophilic environments that transcend fleeting trends to endure for generations.
+      </p>
+
+      <div class="hero-cta-group">
+        <a href="#projects" class="btn btn-gold">Explore Masterpieces</a>
+        <a href="#estimator" class="btn btn-outline">Calculate Project Scope</a>
+      </div>
+
+      <!-- Stats Bar -->
+      <div class="hero-stats-bar">
+        <div class="stat-item">
+          <div class="stat-number">15<span>+</span></div>
+          <div class="stat-label">Years of Mastery</div>
+        </div>
+        <div class="stat-item">
+          <div class="stat-number">180<span>+</span></div>
+          <div class="stat-label">Completed Works</div>
+        </div>
+        <div class="stat-item">
+          <div class="stat-number">28</div>
+          <div class="stat-label">Design Honors</div>
+        </div>
+        <div class="stat-item">
+          <div class="stat-number">12</div>
+          <div class="stat-label">Global Studios & Sites</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Studio Philosophy Section -->
+  <section class="section-py" id="philosophy">
+    <div class="container">
+      <div class="philosophy-grid">
+        <div class="philosophy-image-container">
+          <img 
+            class="philosophy-main-img" 
+            src="https://images.unsplash.com/photo-1600585154526-990dced4db0d?auto=format&fit=crop&w=1200&q=80" 
+            alt="DEM Arch Studio Model & Drafting" 
+          />
+          <div class="philosophy-floating-badge">
+            <p class="badge-quote">"Architecture must not impose upon the landscape; it must converse with it."</p>
+            <span class="badge-author">— DEM Arch Manifesto</span>
+          </div>
+        </div>
+
+        <div class="philosophy-text-col">
+          <span class="section-tag">Studio Philosophy</span>
+          <h2 class="section-title">Form Follows Consciousness</h2>
+          <p class="section-subtitle">
+            We operate at the convergence of brutalist purity, organic topography, and ecological responsibility. Every curve and cantilever is calibrated to maximize natural illumination, acoustic serenity, and environmental harmony.
+          </p>
+
+          <div class="pillars-grid">
+            <div class="pillar-card">
+              <div class="pillar-icon">🌿</div>
+              <h3 class="pillar-title">Biophilic Unity</h3>
+              <p class="pillar-desc">Dissolving boundaries between interior sanctuaries and natural flora to nurture wellbeing.</p>
+            </div>
+
+            <div class="pillar-card">
+              <div class="pillar-icon">📐</div>
+              <h3 class="pillar-title">Parametric Rigor</h3>
+              <p class="pillar-desc">Computational algorithmic modeling to achieve aerodynamically perfected structural efficiency.</p>
+            </div>
+
+            <div class="pillar-card">
+              <div class="pillar-icon">♻️</div>
+              <h3 class="pillar-title">Net-Zero Stewardship</h3>
+              <p class="pillar-desc">Employing low-carbon rammed earth, circular timber, and passive thermal envelope dynamics.</p>
+            </div>
+
+            <div class="pillar-card">
+              <div class="pillar-icon">🏛️</div>
+              <h3 class="pillar-title">Contextual Monument</h3>
+              <p class="pillar-desc">Deep cultural grounding that respects historical context while pioneering contemporary expressions.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Blueprint vs Reality Interactive Section -->
+  <section class="section-py" id="blueprint" style="background: var(--bg-secondary);">
+    <div class="container">
+      <div style="text-align: center; max-width: 720px; margin: 0 auto 3.5rem;">
+        <span class="section-tag">Interactive Blueprint Lab</span>
+        <h2 class="section-title">From Mathematical Rigor to Built Form</h2>
+        <p class="section-subtitle" style="margin: 0 auto;">
+          Drag the gold divider to reveal how our structural schematics, solar vectors, and engineering blueprints materialize into living architectural reality.
+        </p>
+      </div>
+
+      <div class="blueprint-showcase-box" id="blueprintComparison">
+        <!-- Blueprint Layer (Background) -->
+        <div class="blueprint-layer layer-blueprint">
+          <img 
+            src="https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=1600&q=80" 
+            alt="Architectural Blueprint CAD Grid" 
+          />
+          <span class="layer-label label-right">Architectural Drafting (CAD/BIM)</span>
+        </div>
+
+        <!-- Built Structure Layer (Foreground Split) -->
+        <div class="layer-real" id="realLayer">
+          <img 
+            src="https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=1600&q=80" 
+            alt="Completed Built Residence" 
+          />
+          <span class="layer-label label-left">Constructed Reality</span>
+        </div>
+
+        <!-- Draggable Handle -->
+        <div class="slider-handle" id="sliderHandle">
+          <div class="handle-knob">⇄</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Featured Projects Section -->
+  <section class="section-py" id="projects">
+    <div class="container">
+      <div class="portfolio-header">
+        <div>
+          <span class="section-tag">Portfolio Showcase</span>
+          <h2 class="section-title">Selected Works</h2>
+          <p class="section-subtitle">
+            A curation of award-winning private residences, urban high-rises, cultural centers, and luxury interior transformations.
+          </p>
+        </div>
+
+        <!-- Category Filters -->
+        <ul class="filter-tabs">
+          <li><button class="filter-btn active" data-filter="all">All Works</button></li>
+          <li><button class="filter-btn" data-filter="residential">Residential</button></li>
+          <li><button class="filter-btn" data-filter="commercial">Commercial</button></li>
+          <li><button class="filter-btn" data-filter="cultural">Cultural</button></li>
+          <li><button class="filter-btn" data-filter="interior">Interiors</button></li>
+          <li><button class="filter-btn" data-filter="sustainable">Sustainable</button></li>
+        </ul>
+      </div>
+
+      <!-- Dynamic Projects Grid -->
+      <div class="projects-grid" id="projectsGrid">
+        <!-- Injected via JavaScript -->
+      </div>
+    </div>
+  </section>
+
+  <!-- Project Detail Modal -->
+  <div class="modal-backdrop" id="projectModal" role="dialog" aria-modal="true">
+    <div class="modal-container">
+      <button class="modal-close-btn" id="modalClose" aria-label="Close modal">✕</button>
+      <img class="modal-hero-img" id="modalImg" src="" alt="" />
+      
+      <div class="modal-body">
+        <span class="section-tag" id="modalCategory">Category</span>
+        <h2 class="section-title" id="modalTitle" style="font-size: 2.2rem; margin-bottom: 0.5rem;">Project Title</h2>
+        <p id="modalHighlight" style="color: var(--accent-gold); font-size: 0.9rem; font-weight: 600; margin-bottom: 1.5rem;"></p>
+
+        <!-- Specs Grid -->
+        <div class="modal-specs-grid">
+          <div class="spec-item">
+            <span class="spec-label">Location</span>
+            <div class="spec-value" id="modalLocation">--</div>
+          </div>
+          <div class="spec-item">
+            <span class="spec-label">Year Completed</span>
+            <div class="spec-value" id="modalYear">--</div>
+          </div>
+          <div class="spec-item">
+            <span class="spec-label">Total Scale</span>
+            <div class="spec-value" id="modalArea">--</div>
+          </div>
+          <div class="spec-item">
+            <span class="spec-label">Principal Architect</span>
+            <div class="spec-value" id="modalArchitect">--</div>
+          </div>
+        </div>
+
+        <h4 style="font-family: var(--font-serif); font-size: 1.1rem; color: var(--text-primary); margin-bottom: 0.5rem;">Design Narrative</h4>
+        <p class="section-subtitle" id="modalDescription" style="max-width: 100%; margin-bottom: 1.5rem;"></p>
+
+        <h4 style="font-family: var(--font-serif); font-size: 1.1rem; color: var(--text-primary); margin-bottom: 0.5rem;">Material Palette & Engineering</h4>
+        <p style="color: var(--text-secondary); font-size: 0.9rem; line-height: 1.6;" id="modalMaterials"></p>
+
+        <div class="modal-blueprint-box">
+          <div class="blueprint-icon">📐</div>
+          <div>
+            <h5 style="color: #38bdf8; font-family: var(--font-serif); font-size: 1rem; margin-bottom: 0.25rem;">Integrated BIM & Seismic Engineering File Verified</h5>
+            <p style="font-size: 0.8rem; color: #94a3b8;">Detailed architectural drawing sets, structural load calculations, and energy simulations available upon partner inquiry.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Comprehensive Services Section -->
+  <section class="section-py" id="services" style="background: var(--bg-secondary);">
+    <div class="container">
+      <div style="margin-bottom: 4rem;">
+        <span class="section-tag">Capabilities</span>
+        <h2 class="section-title">Architectural Disciplines</h2>
+        <p class="section-subtitle">
+          From the initial sketch to turnkey construction supervision, DEM Arch provides comprehensive architectural, engineering, and masterplanning solutions.
+        </p>
+      </div>
+
+      <div class="services-grid">
+        <div class="service-card">
+          <div class="service-number">01</div>
+          <h3 class="service-title">Architectural Planning & Concept</h3>
+          <p class="service-desc">Visionary conceptualization, volumetric studies, zoning feasibility, and climatic sun-path analysis.</p>
+          <ul class="service-features-list">
+            <li class="service-feature-item"><i>◆</i> Site Massing & Feasibility Audits</li>
+            <li class="service-feature-item"><i>◆</i> Passive Solar & Microclimate Modeling</li>
+            <li class="service-feature-item"><i>◆</i> Entitlement & Municipal Permitting</li>
+          </ul>
+        </div>
+
+        <div class="service-card">
+          <div class="service-number">02</div>
+          <h3 class="service-title">Luxury Residential & Private Villas</h3>
+          <p class="service-desc">Tailor-crafted estates where architectural drama meets acoustic sanctuary and bespoke living comfort.</p>
+          <ul class="service-features-list">
+            <li class="service-feature-item"><i>◆</i> Monolithic Cantilever & Hillside Engineering</li>
+            <li class="service-feature-item"><i>◆</i> Wellness, Spa & Private Gallery Integration</li>
+            <li class="service-feature-item"><i>◆</i> Discreet Security & Automation Architecture</li>
+          </ul>
+        </div>
+
+        <div class="service-card">
+          <div class="service-number">03</div>
+          <h3 class="service-title">Commercial & Mixed-Use Masterplanning</h3>
+          <p class="service-desc">High-density corporate towers, retail pavilions, and civic plazas optimized for transit flow and commercial dynamism.</p>
+          <ul class="service-features-list">
+            <li class="service-feature-item"><i>◆</i> Dynamic Aerodynamic Facade Engineering</li>
+            <li class="service-feature-item"><i>◆</i> Biophilic Sky-Courtyards & Public Realms</li>
+            <li class="service-feature-item"><i>◆</i> High-Capacity Circulation & Core Layouts</li>
+          </ul>
+        </div>
+
+        <div class="service-card">
+          <div class="service-number">04</div>
+          <h3 class="service-title">Interior Architecture & Millwork</h3>
+          <p class="service-desc">Sculptural staircases, bookmatched marble, acoustic walnut paneling, and custom lighting scenography.</p>
+          <ul class="service-features-list">
+            <li class="service-feature-item"><i>◆</i> Custom Architectural Millwork Details</li>
+            <li class="service-feature-item"><i>◆</i> Circadian Architectural Lighting Design</li>
+            <li class="service-feature-item"><i>◆</i> Bespoke Material Procurement & Curation</li>
+          </ul>
+        </div>
+
+        <div class="service-card">
+          <div class="service-number">05</div>
+          <h3 class="service-title">Passive House & Net-Zero Consultancy</h3>
+          <p class="service-desc">Rigorous green building design targeting LEED Platinum, BREEAM Outstanding, and Passive House certifications.</p>
+          <ul class="service-features-list">
+            <li class="service-feature-item"><i>◆</i> Embodied Carbon Life-Cycle Assessments</li>
+            <li class="service-feature-item"><i>◆</i> Geothermal & Photovoltaic Integration</li>
+            <li class="service-feature-item"><i>◆</i> Airtight High-Performance Thermal Envelopes</li>
+          </ul>
+        </div>
+
+        <div class="service-card">
+          <div class="service-number">06</div>
+          <h3 class="service-title">3D BIM & Virtual Spatial Walkthroughs</h3>
+          <p class="service-desc">Hyper-realistic real-time photorealistic renderings and VR immersions enabling clients to inhabit spaces prior to ground-breaking.</p>
+          <ul class="service-features-list">
+            <li class="service-feature-item"><i>◆</i> Level-500 Autodesk Revit BIM Modeling</li>
+            <li class="service-feature-item"><i>◆</i> Real-Time VR Headset Spatial Exploration</li>
+            <li class="service-feature-item"><i>◆</i> Conflict Clash Detection Before Construction</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Interactive Project Cost Estimator -->
+  <section class="section-py" id="estimator">
+    <div class="container">
+      <div style="text-align: center; max-width: 720px; margin: 0 auto 3.5rem;">
+        <span class="section-tag">Interactive Planning Tool</span>
+        <h2 class="section-title">Architectural Scope & Cost Estimator</h2>
+        <p class="section-subtitle" style="margin: 0 auto;">
+          Estimate professional design, engineering, and masterplanning fees tailored to your project scale and execution tier.
+        </p>
+      </div>
+
+      <div class="estimator-card">
+        <div class="estimator-layout">
+          <!-- Controls -->
+          <div class="estimator-controls">
+            <!-- Typology -->
+            <div class="control-group">
+              <label class="control-label">1. Project Typology</label>
+              <div class="option-btn-group">
+                <button class="option-btn estimator-type-btn active" data-type="residential">Residential</button>
+                <button class="option-btn estimator-type-btn" data-type="commercial">Commercial</button>
+                <button class="option-btn estimator-type-btn" data-type="interior">Interior</button>
+                <button class="option-btn estimator-type-btn" data-type="masterplan">Masterplan</button>
+              </div>
+            </div>
+
+            <!-- Area Slider -->
+            <div class="control-group">
+              <div class="control-label">
+                <span>2. Estimated Floor Area</span>
+                <span class="value-highlight" id="areaDisplay">4,500 sq.ft</span>
+              </div>
+              <input 
+                type="range" 
+                class="range-slider" 
+                id="areaSlider" 
+                min="1000" 
+                max="35000" 
+                step="500" 
+                value="4500" 
+              />
+              <div style="display: flex; justify-content: space-between; font-size: 0.75rem; color: var(--text-muted); margin-top: 0.25rem;">
+                <span>1,000 sq.ft</span>
+                <span>15,000 sq.ft</span>
+                <span>35,000+ sq.ft</span>
+              </div>
+            </div>
+
+            <!-- Execution Tier -->
+            <div class="control-group">
+              <label class="control-label">3. Service & Management Tier</label>
+              <div class="option-btn-group">
+                <button class="option-btn estimator-tier-btn" data-multiplier="0.65">Concept Only</button>
+                <button class="option-btn estimator-tier-btn active" data-multiplier="1.0">Full Permitting</button>
+                <button class="option-btn estimator-tier-btn" data-multiplier="1.45">Turnkey Oversight</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Result Display -->
+          <div class="estimator-result-box">
+            <span class="estimate-caption">Estimated Architectural Design Fee (₹ INR)</span>
+            <div class="estimate-figure" id="estimateOutput">
+              ₹11.3 Lakhs — ₹14.5 Lakhs
+              <span style="display: block; font-size: 0.9rem; font-weight: 500; color: var(--text-secondary); margin-top: 0.35rem;">(₹11,30,000 — ₹14,50,000 INR)</span>
+            </div>
+            <p class="estimate-note">
+              Includes comprehensive schematic design, structural consultation, 3D modeling, and local municipal zoning & sanction package.
+            </p>
+            <button class="btn btn-gold" id="requestProposalBtn" style="width: 100%;">
+              Lock In Scope & Book Consultation
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Awards & Press Recognition -->
+  <section class="section-py" id="awards" style="background: var(--bg-secondary);">
+    <div class="container">
+      <div style="text-align: center; max-width: 650px; margin: 0 auto 3.5rem;">
+        <span class="section-tag">Recognition & Honors</span>
+        <h2 class="section-title">International Accolades</h2>
+        <p class="section-subtitle" style="margin: 0 auto;">
+          Our commitment to sculptural integrity and low-carbon engineering has received worldwide acclaim.
+        </p>
+      </div>
+
+      <div class="awards-row">
+        <div class="award-box">
+          <div class="award-year">2024</div>
+          <h3 class="award-title">Villa of the Year</h3>
+          <p class="award-org">World Architecture Festival (WAF)</p>
+        </div>
+        <div class="award-box">
+          <div class="award-year">2023</div>
+          <h3 class="award-title">Building of the Year Finalist</h3>
+          <p class="award-org">ArchDaily Design Awards</p>
+        </div>
+        <div class="award-box">
+          <div class="award-year">2023</div>
+          <h3 class="award-title">Civic Excellence Trophy</h3>
+          <p class="award-org">Mies Crown Hall Americas Prize</p>
+        </div>
+        <div class="award-box">
+          <div class="award-year">2022</div>
+          <h3 class="award-title">Studio of the Year</h3>
+          <p class="award-org">Dezeen Architectural Awards</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Client Testimonials -->
+  <section class="section-py">
+    <div class="container">
+      <div style="text-align: center; max-width: 650px; margin: 0 auto 3.5rem;">
+        <span class="section-tag">Client Voices</span>
+        <h2 class="section-title">Echoes of Our Work</h2>
+      </div>
+
+      <div class="testimonials-grid">
+        <div class="testimonial-card">
+          <p class="testimonial-quote">
+            "DEM Arch didn't just design a residence for us in the Swiss Alps; they sculpted a spiritual retreat. The handling of natural light and raw concrete is nothing short of transcendent."
+          </p>
+          <div class="testimonial-author">
+            <img class="author-avatar" src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80" alt="Beatrix Von Berg" />
+            <div>
+              <h4 class="author-name">Beatrix Von Berg</h4>
+              <p class="author-role">Zurich Villa Client</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="testimonial-card">
+          <p class="testimonial-quote">
+            "Their biophilic strategy for Aura Tower delivered a 34% reduction in peak cooling energy while producing Singapore's most sought-after commercial address. Truly visionary partners."
+          </p>
+          <div class="testimonial-author">
+            <img class="author-avatar" src="https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&q=80" alt="Raymond Chen" />
+            <div>
+              <h4 class="author-name">Raymond Chen</h4>
+              <p class="author-role">Managing Director, CapitaLand Ventures</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="testimonial-card">
+          <p class="testimonial-quote">
+            "From zoning challenges to millwork precision, DEM Arch maintained uncompromising design rigor. Our Manhattan penthouse has become an architectural benchmark."
+          </p>
+          <div class="testimonial-author">
+            <img class="author-avatar" src="https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&w=200&q=80" alt="Eleanor Sterling" />
+            <div>
+              <h4 class="author-name">Eleanor Sterling</h4>
+              <p class="author-role">Art Patron & Penthouse Owner</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Studio Locations & Consultation Form -->
+  <section class="section-py" id="contact" style="background: var(--bg-secondary);">
+    <div class="container">
+      <div class="contact-grid">
+        <!-- Studios Info -->
+        <div>
+          <span class="section-tag">Engage With Us</span>
+          <h2 class="section-title">Bring Your Vision to Life</h2>
+          <p class="section-subtitle" style="margin-bottom: 2.5rem;">
+            Whether you are conceiving a bespoke private residence or a monumental commercial campus, our senior partners are available for confidential consultations.
+          </p>
+
+          <div class="studio-locations">
+            <div class="location-item">
+              <h3 class="location-city">🏛️ Mumbai & Bengaluru Studios (India)</h3>
+              <p class="location-address">
+                Bandra Kurla Complex (BKC), Mumbai & 100ft Rd, Indiranagar, Bengaluru<br />
+                <strong>Direct:</strong> +91 (022) 6120-4500 &nbsp;|&nbsp; <strong>Email:</strong> india@demarch.com
+              </p>
+            </div>
+
+            <div class="location-item">
+              <h3 class="location-city">🏛️ New York Studio</h3>
+              <p class="location-address">
+                542 West 22nd Street, High Line District<br />
+                New York, NY 10011 &nbsp;|&nbsp; <strong>Email:</strong> ny@demarch.com
+              </p>
+            </div>
+
+            <div class="location-item">
+              <h3 class="location-city">🏛️ London & Singapore Studios</h3>
+              <p class="location-address">
+                Berkeley Square, Mayfair, London & MBFC Tower 2, Singapore<br />
+                <strong>Email:</strong> london@demarch.com &nbsp;|&nbsp; sg@demarch.com
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Consultation Form -->
+        <div class="contact-form">
+          <h3 style="font-family: var(--font-serif); font-size: 1.6rem; margin-bottom: 0.5rem; color: var(--text-primary);">
+            Initiate Project Inquiry
+          </h3>
+          <p style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 2rem;">
+            Share your project parameters to receive our studio credentials and schedule a discovery session.
+          </p>
+
+          <form id="consultationForm">
+            <div class="form-grid">
+              <div class="form-field">
+                <label class="form-label" for="contactName">Full Name *</label>
+                <input class="form-input" type="text" id="contactName" placeholder="e.g. Julian Hayes" required />
+              </div>
+
+              <div class="form-field">
+                <label class="form-label" for="contactEmail">Corporate or Personal Email *</label>
+                <input class="form-input" type="email" id="contactEmail" placeholder="julian@domain.com" required />
+              </div>
+
+              <div class="form-field">
+                <label class="form-label" for="contactPhone">Phone / WhatsApp</label>
+                <input class="form-input" type="tel" id="contactPhone" placeholder="+91 98765 43210" />
+              </div>
+
+              <div class="form-field">
+                <label class="form-label" for="contactProjectType">Project Typology</label>
+                <select class="form-select" id="contactProjectType">
+                  <option value="residential">Private Residential Villa</option>
+                  <option value="commercial">Commercial / High-Rise</option>
+                  <option value="cultural">Civic & Cultural Center</option>
+                  <option value="interior">Luxury Interior Architecture</option>
+                  <option value="sustainable">Sustainable / Eco-Masterplan</option>
+                </select>
+              </div>
+
+              <div class="form-field">
+                <label class="form-label" for="contactBudget">Estimated Project Budget (₹ INR) *</label>
+                <select class="form-select" id="contactBudget">
+                  <option>₹25 Lakhs — ₹50 Lakhs</option>
+                  <option>₹50 Lakhs — ₹1.5 Crores</option>
+                  <option>₹1.5 Crores — ₹5 Crores</option>
+                  <option>₹5 Crores — ₹25 Crores</option>
+                  <option>₹25 Crores+ (High-Density / Masterplan)</option>
+                  <option>Institutional / Public Tender</option>
+                </select>
+              </div>
+
+              <div class="form-field">
+                <label class="form-label" for="contactTimeline">Target Groundbreaking</label>
+                <select class="form-select" id="contactTimeline">
+                  <option>Immediate (0 - 3 Months)</option>
+                  <option>Within 6 Months</option>
+                  <option>Within 12 - 24 Months</option>
+                  <option>Long-Term Masterplan Feasibility</option>
+                </select>
+              </div>
+
+              <div class="form-field full-width">
+                <label class="form-label" for="contactMessage">Project Vision & Site Details</label>
+                <textarea class="form-textarea" id="contactMessage" placeholder="Describe the site topography, architectural aspirations, approximate square footage, or any specific challenges..."></textarea>
+              </div>
+            </div>
+
+            <button type="submit" class="btn btn-gold" style="width: 100%;">
+              Submit Consultation Inquiry
+            </button>
+          </form>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Footer -->
+  <footer class="footer">
+    <div class="container">
+      <div class="footer-top">
+        <div>
+          <a href="#hero" class="brand-logo" style="margin-bottom: 1.25rem;">
+            <div class="logo-monogram">D</div>
+            <div class="logo-text">
+              <span class="brand-name">DEM ARCH</span>
+              <span class="brand-sub">STUDIO DE DESIGN</span>
+            </div>
+          </a>
+          <p style="font-size: 0.85rem; color: var(--text-muted); line-height: 1.7; max-width: 320px;">
+            DEM Arch is an international practice dedicated to structural elegance, low-carbon materiality, and transformative human spaces.
+          </p>
+        </div>
+
+        <div>
+          <h4 class="footer-col-title">Practice</h4>
+          <ul class="footer-links-list">
+            <li><a href="#projects" class="footer-link">Selected Projects</a></li>
+            <li><a href="#philosophy" class="footer-link">Studio Philosophy</a></li>
+            <li><a href="#blueprint" class="footer-link">Blueprint Lab</a></li>
+            <li><a href="#awards" class="footer-link">Awards & Honors</a></li>
+            <li><a href="#contact" class="footer-link">Global Studios</a></li>
+          </ul>
+        </div>
+
+        <div>
+          <h4 class="footer-col-title">Disciplines</h4>
+          <ul class="footer-links-list">
+            <li><a href="#services" class="footer-link">Residential Architecture</a></li>
+            <li><a href="#services" class="footer-link">Commercial High-Rise</a></li>
+            <li><a href="#services" class="footer-link">Cultural & Civic</a></li>
+            <li><a href="#services" class="footer-link">Interior Architecture</a></li>
+            <li><a href="#estimator" class="footer-link">Scope Estimator</a></li>
+          </ul>
+        </div>
+
+        <div>
+          <h4 class="footer-col-title">Architectural Monograph</h4>
+          <p style="font-size: 0.8rem; color: var(--text-muted); line-height: 1.6;">
+            Subscribe to receive our annual hardcover design journal and invitations to private studio symposiums.
+          </p>
+          <form class="newsletter-form" id="newsletterForm">
+            <input class="newsletter-input" type="email" placeholder="Your email address" required />
+            <button type="submit" class="btn btn-gold" style="padding: 0.75rem 1.25rem;">Join</button>
+          </form>
+        </div>
+      </div>
+
+      <div class="footer-bottom">
+        <div>
+          © 2026 DEM Arch Studio. All Rights Reserved. AIA & RIBA Chartered Practice.
+        </div>
+        <div class="footer-social-links">
+          <a href="#" class="social-icon-link" aria-label="Instagram">Instagram</a>
+          <a href="#" class="social-icon-link" aria-label="LinkedIn">LinkedIn</a>
+          <a href="#" class="social-icon-link" aria-label="ArchDaily">ArchDaily</a>
+          <a href="#" class="social-icon-link" aria-label="Behance">Behance</a>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Scripts -->
+  <script src="app.js"></script>
+</body>
+</html>

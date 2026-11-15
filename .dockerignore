@@ -1,0 +1,14 @@
+﻿.git
+.gitignore
+__pycache__
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache
+*.db-journal
+apk_build
+debug.keystore
+classes.jar
+sources.txt
+telecall-crm.apk
+crm_app/test_crm.py

@@ -1,0 +1,28 @@
+﻿version: '3.8'
+
+services:
+  telecall-crm:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: telecall-crm
+    restart: unless-stopped
+    ports:
+      - "8050:8050"
+    environment:
+      - PORT=8050
+      - HOST=0.0.0.0
+      - ENVIRONMENT=production
+    volumes:
+      # Persistent volume for SQLite database so leads & data persist across container restarts
+      - crm_storage:/app/crm_app/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8050/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+
+volumes:
+  crm_storage:
+    driver: local

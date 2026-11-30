@@ -538,6 +538,20 @@ async function handleAdminCreateLead(e) {
   const email = document.getElementById("newLeadEmail").value.trim();
   const assignedAgentId = document.getElementById("newLeadAgentSelect").value;
 
+  // Immediate Client-Side Duplicate Check
+  const cleanPhone = cleanPhoneNumber(phone);
+  const cleanEmail = email ? email.trim().toLowerCase() : "";
+  const existing = state.leads.find(l => {
+    const p = cleanPhoneNumber(l.phone);
+    const phoneMatch = cleanPhone && p && (p === cleanPhone || (p.length >= 10 && cleanPhone.length >= 10 && p.slice(-10) === cleanPhone.slice(-10)));
+    const emailMatch = cleanEmail && l.email && l.email.trim().toLowerCase() === cleanEmail;
+    return phoneMatch || emailMatch;
+  });
+  if (existing) {
+    showToast(`⚠️ Duplicate prevented: Mobile number already exists (Lead #${existing.id}: "${existing.name}")`, "error");
+    return;
+  }
+
   try {
     await fetchApi("/api/telecalling/leads", {
       method: "POST",
@@ -608,6 +622,21 @@ async function handleSaveEditLead(e) {
   const agentVal = document.getElementById("editLeadAgentSelect").value;
   const assigned_agent_id = agentVal ? parseInt(agentVal, 10) : null;
   const auto_assign = !agentVal;
+
+  // Immediate Client-Side Duplicate Check (excluding current lead)
+  const cleanPhone = cleanPhoneNumber(phone);
+  const cleanEmail = email ? email.trim().toLowerCase() : "";
+  const existing = state.leads.find(l => {
+    if (String(l.id) === String(leadId)) return false;
+    const p = cleanPhoneNumber(l.phone);
+    const phoneMatch = cleanPhone && p && (p === cleanPhone || (p.length >= 10 && cleanPhone.length >= 10 && p.slice(-10) === cleanPhone.slice(-10)));
+    const emailMatch = cleanEmail && l.email && l.email.trim().toLowerCase() === cleanEmail;
+    return phoneMatch || emailMatch;
+  });
+  if (existing) {
+    showToast(`⚠️ Duplicate prevented: Another lead already uses this mobile/email (Lead #${existing.id}: "${existing.name}")`, "error");
+    return;
+  }
 
   try {
     await fetchApi(`/api/telecalling/leads/${leadId}`, {
@@ -1306,7 +1335,11 @@ async function submitImportLeads() {
     });
 
     if (res.success) {
-      showToast(`Successfully imported ${res.imported} leads!`, "success");
+      let msg = `Successfully imported ${res.imported} leads!`;
+      if (res.duplicates && res.duplicates > 0) {
+        msg += ` (${res.duplicates} duplicates skipped to avoid duplicate entries)`;
+      }
+      showToast(msg, res.imported > 0 ? "success" : "warning");
       closeModal("importLeadsModal");
       await refreshAllData();
     } else {

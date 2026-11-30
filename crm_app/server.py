@@ -238,6 +238,16 @@ class CRMRequestHandler(SimpleHTTPRequestHandler):
                     return self._send_error_json(404, "Task not found")
                 return self._send_json(200, task)
 
+            # DUPLICATE CHECK
+            if path in ("/api/telecalling/check-duplicate", "/api/leads/check-duplicate"):
+                phone = q.get("phone", "")
+                email = q.get("email", "")
+                exclude_id = int(q["exclude_id"]) if q.get("exclude_id") else None
+                dup = self.repo.find_duplicate_lead(phone=phone, email=email, exclude_id=exclude_id)
+                if dup:
+                    return self._send_json(200, {"duplicate": True, "lead": dup})
+                return self._send_json(200, {"duplicate": False, "lead": None})
+
             # ACTIVITIES
             if path == "/api/activities":
                 etype = q.get("entity_type")
@@ -321,13 +331,24 @@ class CRMRequestHandler(SimpleHTTPRequestHandler):
             if path in ("/api/telecalling/leads", "/api/leads"):
                 if body.get("id") and (body.get("action") == "update" or ("phone" in body and "email" in body)):
                     lid = int(body["id"])
-                    ok = self.repo.update_lead(lid, body, current_user=current_user)
-                    return self._send_json(200, {"success": ok, "id": lid})
+                    try:
+                        ok = self.repo.update_lead(lid, body, current_user=current_user)
+                        return self._send_json(200, {"success": ok, "id": lid})
+                    except ValueError as ve:
+                        return self._send_error_json(409, str(ve))
+                    except PermissionError as pe:
+                        return self._send_error_json(403, str(pe))
 
                 if not body.get("name"):
                     return self._send_error_json(400, "Lead name is required")
-                new_id = self.repo.create_lead(body)
-                return self._send_json(201, {"id": new_id, "success": True})
+                if not body.get("phone"):
+                    return self._send_error_json(400, "Mobile number is required")
+
+                try:
+                    new_id = self.repo.create_lead(body)
+                    return self._send_json(201, {"id": new_id, "success": True})
+                except ValueError as ve:
+                    return self._send_error_json(409, str(ve))
 
             # IMPORT LEADS FROM EXCEL / CSV (Admin Only)
             if path in ("/api/telecalling/import", "/api/leads/import"):
@@ -466,6 +487,8 @@ class CRMRequestHandler(SimpleHTTPRequestHandler):
 
         except PermissionError as pe:
             return self._send_error_json(403, str(pe))
+        except ValueError as ve:
+            return self._send_error_json(409, str(ve))
         except Exception as e:
             return self._send_error_json(500, str(e))
 

@@ -23,6 +23,17 @@ ALL_STAGES = [
 
 CALL_STATUSES = ["New", "Connected", "Interested", "Not Interested"]
 
+def normalize_phone_digits(phone: str) -> str:
+    """Extract numeric digits from a phone number string for duplicate matching.
+    Returns the last 10 digits if available to properly match variations like +91 9876543210 and 9876543210.
+    """
+    if not phone:
+        return ""
+    digits = "".join(c for c in str(phone) if c.isdigit())
+    if len(digits) >= 10:
+        return digits[-10:]
+    return digits
+
 class CRMRepository:
     def __init__(self, db_path: str = None):
         self.db_path = db_path
@@ -151,15 +162,56 @@ class CRMRepository:
                 self.log_activity("lead", lead_id, "note", f"Lead auto-assigned to {ag_name}", conn=conn)
             return agent_id
 
+    def find_duplicate_lead(self, phone: str = "", email: str = "", exclude_id: int = None, conn: Optional[sqlite3.Connection] = None) -> Optional[Dict[str, Any]]:
+        """Check if a lead already exists with matching phone number or email."""
+        clean_phone = normalize_phone_digits(phone)
+        clean_email = email.strip().lower() if email else ""
+
+        if not clean_phone and not clean_email:
+            return None
+
+        def _do_find(c):
+            cursor = c.cursor()
+            query = "SELECT id, name, phone, email, status, assigned_agent_id FROM leads"
+            params = []
+            if exclude_id:
+                query += " WHERE id != ?"
+                params.append(exclude_id)
+            cursor.execute(query, params)
+            rows = cursor.fetchall()
+            for r in rows:
+                r_dict = dict(r)
+                if clean_phone:
+                    lead_digits = normalize_phone_digits(r_dict.get("phone", ""))
+                    if lead_digits and lead_digits == clean_phone:
+                        return r_dict
+                if clean_email and r_dict.get("email"):
+                    if r_dict["email"].strip().lower() == clean_email:
+                        return r_dict
+            return None
+
+        if conn is not None:
+            return _do_find(conn)
+        with get_db(self.db_path) as c:
+            return _do_find(c)
+
     def create_lead(self, data: Dict[str, Any]) -> int:
         """Create or enter a new lead with mobile number, email ID, and optional agent assignment.
         If agent is not manually assigned, automatically assign to the agent with the lowest workload.
+        Checks and prevents duplicate lead entry based on phone number and email.
         """
         with get_db(self.db_path) as conn:
             cursor = conn.cursor()
             name = data.get("name", "").strip()
             phone = data.get("phone", "").strip()
             email = data.get("email", "").strip()
+
+            # DUPLICATE CHECK: Prevent creating a duplicate lead
+            dup = self.find_duplicate_lead(phone=phone, email=email, conn=conn)
+            if dup:
+                dup_phone = dup.get("phone") or "N/A"
+                raise ValueError(f"Duplicate lead detected: A lead with this mobile number/email already exists (Lead #{dup['id']}: '{dup['name']}', Phone: {dup_phone}).")
+
             company = data.get("company", "").strip()
             assigned_agent_id = data.get("assigned_agent_id")
             if assigned_agent_id:
@@ -344,6 +396,10 @@ class CRMRepository:
             if is_changing_identity:
                 if current_user and current_user.get("role") != "admin":
                     raise PermissionError("Permission Denied: Only Admin is permitted to change lead name, phone, and email.")
+                # Duplicate check excluding current lead
+                dup = self.find_duplicate_lead(phone=req_phone, email=req_email, exclude_id=lead_id, conn=conn)
+                if dup:
+                    raise ValueError(f"Duplicate lead detected: Another lead already uses this contact (Lead #{dup['id']}: '{dup['name']}').")
 
             assigned_id = data.get("assigned_agent_id")
             if assigned_id:
@@ -1161,7 +1217,10 @@ class CRMRepository:
 
         imported_count = 0
         skipped_count = 0
+        duplicate_count = 0
         errors = []
+        seen_phones = set()
+        seen_emails = set()
 
         with get_db(self.db_path) as conn:
             for row_num, row in enumerate(rows[1:], start=2):
@@ -1189,6 +1248,29 @@ class CRMRepository:
 
                 if not name:
                     name = f"Inquiry {phone}"
+
+                # DUPLICATE CHECK: Avoid duplicates based on phone and email
+                norm_phone = normalize_phone_digits(phone)
+                norm_email = email.strip().lower() if email else ""
+
+                dup = self.find_duplicate_lead(phone=phone, email=email, conn=conn)
+                if dup:
+                    skipped_count += 1
+                    duplicate_count += 1
+                    dup_phone = dup.get("phone") or "N/A"
+                    errors.append(f"Row {row_num}: Skipped duplicate '{name}' ({phone}) - already exists as Lead #{dup['id']} ('{dup['name']}', Phone: {dup_phone})")
+                    continue
+
+                if (norm_phone and norm_phone in seen_phones) or (norm_email and norm_email in seen_emails):
+                    skipped_count += 1
+                    duplicate_count += 1
+                    errors.append(f"Row {row_num}: Skipped duplicate '{name}' ({phone}) - repeated within uploaded file")
+                    continue
+
+                if norm_phone:
+                    seen_phones.add(norm_phone)
+                if norm_email:
+                    seen_emails.add(norm_email)
 
                 # Normalize status
                 s_lower = status_raw.lower()
@@ -1242,5 +1324,6 @@ class CRMRepository:
             "success": True,
             "imported": imported_count,
             "skipped": skipped_count,
-            "errors": errors[:10]
+            "duplicates": duplicate_count,
+            "errors": errors[:15]
         }

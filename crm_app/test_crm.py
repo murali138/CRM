@@ -404,6 +404,54 @@ class TestTelecallRestApi(unittest.TestCase):
         except urllib.error.HTTPError as e:
             self.assertEqual(e.code, 404)
 
+    def test_avoid_duplicate_leads(self):
+        _, admin_auth = self._request("POST", "/api/auth/login", {"username": "admin", "password": "admin123"})
+        admin_token = admin_auth["token"]
+
+        # 1. Create first unique lead
+        status, l1 = self._request("POST", "/api/telecalling/leads", {
+            "name": "Original Customer",
+            "phone": "+91 98888 11111",
+            "email": "customer1@example.com"
+        }, token=admin_token)
+        self.assertEqual(status, 201)
+        l1_id = l1["id"]
+
+        # 2. Try to create duplicate with same 10 digits -> MUST BE 409 CONFLICT
+        try:
+            self._request("POST", "/api/telecalling/leads", {
+                "name": "Duplicate Attempt",
+                "phone": "9888811111",  # Same digits without +91
+                "email": "diff@example.com"
+            }, token=admin_token)
+            self.fail("Duplicate phone number should return 409 Conflict!")
+        except urllib.error.HTTPError as e:
+            self.assertEqual(e.code, 409)
+
+        # 3. Try to create duplicate with same email -> MUST BE 409 CONFLICT
+        try:
+            self._request("POST", "/api/telecalling/leads", {
+                "name": "Duplicate Email Attempt",
+                "phone": "9777700000",
+                "email": "CUSTOMER1@example.com"  # Case-insensitive match
+            }, token=admin_token)
+            self.fail("Duplicate email should return 409 Conflict!")
+        except urllib.error.HTTPError as e:
+            self.assertEqual(e.code, 409)
+
+        # 4. Bulk CSV import skips duplicate rows
+        csv_with_dups = """Customer Name,Mobile Number,Email Address
+Duplicate Person,+91 98888 11111,cust@test.com
+Brand New Person,+91 93333 44444,brandnew@test.com
+Brand New Person Repeated,+91 93333 44444,repeated@test.com
+"""
+        status, imp_res = self._request("POST", "/api/telecalling/import", {
+            "csv_content": csv_with_dups
+        }, token=admin_token)
+        self.assertEqual(status, 200)
+        self.assertEqual(imp_res["imported"], 1)  # Only Brand New Person imported
+        self.assertEqual(imp_res["duplicates"], 2)  # 2 duplicates skipped (1 existing in DB, 1 repeated in file)
+
 
 if __name__ == "__main__":
     unittest.main()

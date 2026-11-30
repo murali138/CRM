@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GigBridge — Dual-Portal Freelancing &amp; Live Chat</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div id="app">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="topbar-inner">
+        <button class="brand" id="brandBtn" type="button" title="Go to Entry / Home">
+          <span class="brand-mark">GB</span>
+          <span class="brand-text">
+            <strong>GigBridge</strong>
+            <small>Hire &amp; Work Marketplace</small>
+          </span>
+        </button>
+
+        <nav class="main-nav hidden" id="mainNav">
+          <button class="nav-link active" data-view="workspace" type="button">Gigs &amp; Tasks</button>
+          <button class="nav-link hidden" data-view="upload" id="navUploadBtn" type="button">+ Upload Gig</button>
+          <button class="nav-link" data-view="chat" id="navChatBtn" type="button">
+            Chat <span class="nav-pill" id="chatCountBadge">0</span>
+          </button>
+          <button class="nav-link" data-view="directory" id="navDirectoryBtn" type="button">People Directory</button>
+        </nav>
+
+        <div class="topbar-actions" id="topbarActions">
+          <!-- Populated dynamically based on auth state -->
+        </div>
+      </div>
+    </header>
+
+    <!-- Toast Notification Container -->
+    <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
+    <!-- VIEW 1: SPLIT ENTRY PAGE (Hire Freelancer | Work Freelancer) -->
+    <main id="entryView" class="entry-view">
+      <section class="entry-hero">
+        <div class="entry-headline">
+          <span class="eyebrow">Two Dedicated Portals • One Real-Time Workspace</span>
+          <h1>Choose How You Want to Enter <span class="gradient-text">GigBridge</span></h1>
+          <p>
+            Clients &amp; Admins upload structured gig briefs and work attachments. Freelancers browse,
+            accept tasks in one click, submit completed work, and collaborate in live chat.
+          </p>
+        </div>
+
+        <div class="split-entry-grid">
+          <!-- LEFT PORTAL: HIRE FREELANCER -->
+          <article class="portal-card portal-hire">
+            <div class="portal-badge hire-badge">Portal 01 • Hire Freelancer</div>
+            <h2>I Want to Hire a Freelancer</h2>
+            <p class="portal-sub">
+              Upload gigs with full work details, deliverables, budgets, and specification files. Review completed tasks and chat directly.
+            </p>
+            <ul class="portal-features">
+              <li>Upload gig work details, deadlines &amp; brief attachments</li>
+              <li>Track when a freelancer accepts &amp; starts your task</li>
+              <li>Review submissions, approve work, or request revisions</li>
+              <li>Real-time gig chat with your assigned freelancer &amp; admin</li>
+            </ul>
+            <div class="portal-cta-row">
+              <button class="btn btn-hire btn-lg" id="enterHireBtn" type="button">
+                Enter Hire Freelancer
+              </button>
+              <button class="btn btn-outline-hire" id="demoHireBtn" type="button">
+                Instant Demo Login
+              </button>
+            </div>
+          </article>
+
+          <!-- RIGHT PORTAL: WORK FREELANCER -->
+          <article class="portal-card portal-work">
+            <div class="portal-badge work-badge">Portal 02 • Work as Freelancer</div>
+            <h2>I Want to Work as a Freelancer</h2>
+            <p class="portal-sub">
+              Explore open gigs uploaded by Clients &amp; Admin. Click to accept a gig, complete the task, upload deliverables, and get paid.
+            </p>
+            <ul class="portal-features">
+              <li>Browse verified gigs posted by Clients and Platform Admin</li>
+              <li>Click <strong>Accept Gig</strong> to claim and start immediately</li>
+              <li>Submit notes, links &amp; files to <strong>Complete Task</strong></li>
+              <li>Dedicated live chat page with Clients &amp; Admin support</li>
+            </ul>
+            <div class="portal-cta-row">
+              <button class="btn btn-work btn-lg" id="enterWorkBtn" type="button">
+                Enter Work Freelancer
+              </button>
+              <button class="btn btn-outline-work" id="demoWorkBtn" type="button">
+                Instant Demo Login
+              </button>
+            </div>
+          </article>
+        </div>
+
+        <!-- LIVE STATS BAR -->
+        <div class="entry-footer-bar">
+          <div class="live-stats" id="entryLiveStats">
+            <div class="stat-pill"><strong id="statOpen">-</strong><span>Open Gigs</span></div>
+            <div class="stat-pill"><strong id="statActive">-</strong><span>In Progress</span></div>
+            <div class="stat-pill"><strong id="statCompleted">-</strong><span>Completed</span></div>
+            <div class="stat-pill"><strong id="statFreelancers">-</strong><span>Freelancers</span></div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- VIEW 2: AUTHENTICATED WORKSPACE (Gigs & Tasks) -->
+    <main id="workspaceView" class="page-shell hidden">
+      <section class="workspace-banner" id="workspaceBanner">
+        <div>
+          <span class="role-chip" id="bannerRoleChip">Role</span>
+          <h1 id="bannerTitle">Workspace</h1>
+          <p id="bannerSubtitle">Manage gigs and tasks.</p>
+        </div>
+        <div class="banner-actions" id="bannerActions"></div>
+      </section>
+
+      <section class="kpi-row" id="kpiRow"></section>
+
+      <section class="toolbar">
+        <div class="filter-tabs" id="gigFilterTabs">
+          <!-- Rendered per role -->
+        </div>
+        <div class="search-controls">
+          <input type="search" id="gigSearchInput" placeholder="Search gigs, skills, descriptions..." />
+          <select id="gigCategoryFilter">
+            <option value="all">All Categories</option>
+            <option value="AutoCAD 2D">AutoCAD 2D</option>
+            <option value="Revit">Revit</option>
+            <option value="3ds Max">3ds Max</option>
+            <option value="Web Development">Web Development</option>
+            <option value="Design & Creative">Design &amp; Creative</option>
+            <option value="Automation & Python">Automation &amp; Python</option>
+            <option value="Content & Marketing">Content &amp; Marketing</option>
+            <option value="Mobile & AI">Mobile &amp; AI</option>
+            <option value="General">General</option>
+          </select>
+        </div>
+      </section>
+
+      <section id="gigsGrid" class="gigs-grid"></section>
+    </main>
+
+    <!-- VIEW 3: UPLOAD GIG & WORK DETAILS (Client & Admin) -->
+    <main id="uploadView" class="page-shell hidden">
+      <div class="panel-card form-card">
+        <div class="panel-header">
+          <div>
+            <span class="eyebrow">Publish New Opportunity</span>
+            <h1>Upload Gig &amp; Work Details</h1>
+            <p class="muted">
+              Provide clear work instructions, deliverables, budget, and optional specification files so freelancers can accept and complete the task cleanly.
+            </p>
+          </div>
+          <button class="btn btn-ghost" id="backToGigsBtn" type="button">← Back to Gigs</button>
+        </div>
+
+        <form id="uploadGigForm" class="gig-form">
+          <div class="form-grid-2">
+            <label class="field">
+              <span>Gig Title *</span>
+              <input type="text" id="gigTitleInput" required placeholder="e.g. Build Responsive SaaS Pricing Page" />
+            </label>
+            <label class="field">
+              <span>Category *</span>
+              <select id="gigCategoryInput" required>
+                <option value="AutoCAD 2D">AutoCAD 2D</option>
+                <option value="Revit">Revit</option>
+                <option value="3ds Max">3ds Max</option>
+                <option value="Web Development">Web Development</option>
+                <option value="Design & Creative">Design &amp; Creative</option>
+                <option value="Automation & Python">Automation &amp; Python</option>
+                <option value="Content & Marketing">Content &amp; Marketing</option>
+                <option value="Mobile & AI">Mobile &amp; AI</option>
+                <option value="General">General</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="form-grid-3">
+            <label class="field">
+              <span>Budget (INR ₹) *</span>
+              <input type="number" id="gigBudgetInput" min="100" step="100" required value="15000" />
+            </label>
+            <label class="field">
+              <span>Target Deadline</span>
+              <input type="date" id="gigDeadlineInput" />
+            </label>
+            <label class="field">
+              <span>Required Skills</span>
+              <input type="text" id="gigSkillsInput" placeholder="AutoCAD 2D, Revit, 3ds Max, V-Ray..." />
+            </label>
+          </div>
+
+          <label class="field">
+            <span>Short Summary *</span>
+            <input type="text" id="gigDescInput" required placeholder="One-sentence overview shown on the gig marketplace card" />
+          </label>
+
+          <label class="field">
+            <span>Detailed Work Instructions *</span>
+            <textarea id="gigDetailsInput" rows="5" required placeholder="Step-by-step scope, requirements, acceptance criteria..."></textarea>
+          </label>
+
+          <label class="field">
+            <span>Expected Deliverables</span>
+            <textarea id="gigDeliverablesInput" rows="2" placeholder="e.g. Source code zip, Figma file, live deployment URL"></textarea>
+          </label>
+
+          <div class="upload-box">
+            <div>
+              <strong>Upload Work Brief / Reference File (Optional)</strong>
+              <p class="muted small">Attach PDF, TXT, MD, PNG, DOCX, or ZIP specification files (max 10 MB).</p>
+            </div>
+            <div class="upload-controls">
+              <input type="file" id="gigAttachmentInput" />
+              <span class="file-status" id="gigAttachmentStatus">No file selected</span>
+            </div>
+          </div>
+
+          <div class="form-actions">
+            <button class="btn btn-hire btn-lg" type="submit" id="publishGigBtn">Publish Gig to Marketplace</button>
+          </div>
+        </form>
+      </div>
+    </main>
+
+    <!-- VIEW 4: DEDICATED LIVE CHAT PAGE -->
+    <main id="chatView" class="chat-shell hidden">
+      <aside class="chat-sidebar">
+        <div class="chat-sidebar-header">
+          <div>
+            <h2>Messages</h2>
+            <small class="muted">Live Gig &amp; Direct Chat</small>
+          </div>
+          <button class="btn btn-primary btn-sm" id="newChatBtn" type="button">+ New Chat</button>
+        </div>
+
+        <div class="chat-sidebar-tools">
+          <input type="search" id="chatSearchInput" placeholder="Search conversations..." />
+          <div class="admin-chat-scope hidden" id="adminChatScope">
+            <button class="scope-btn active" data-scope="mine" type="button">My Chats</button>
+            <button class="scope-btn" data-scope="all" type="button">All Platform Chats</button>
+          </div>
+        </div>
+
+        <div id="conversationList" class="conversation-list"></div>
+      </aside>
+
+      <section class="chat-main">
+        <div id="chatEmptyState" class="chat-empty">
+          <div class="empty-icon">💬</div>
+          <h3>Select a Conversation</h3>
+          <p class="muted">
+            Pick an active gig conversation on the left or start a new chat with a Client, Freelancer, or Admin.
+          </p>
+        </div>
+
+        <div id="chatActivePane" class="chat-active hidden">
+          <div class="chat-thread-header">
+            <div class="chat-peer-meta">
+              <div class="avatar-circle" id="chatPeerAvatar">U</div>
+              <div>
+                <div class="chat-peer-title-row">
+                  <strong id="chatPeerName">User</strong>
+                  <span class="role-chip small" id="chatPeerRole">role</span>
+                </div>
+                <div class="chat-context-line" id="chatContextLine">Direct Conversation</div>
+              </div>
+            </div>
+            <div class="chat-header-actions">
+              <button class="btn btn-ghost btn-sm hidden" id="chatViewGigBtn" type="button">View Linked Gig</button>
+            </div>
+          </div>
+
+          <div id="chatMessagesList" class="chat-messages"></div>
+
+          <form id="chatComposerForm" class="chat-composer">
+            <label class="attach-icon-btn" title="Attach a file">
+              📎
+              <input type="file" id="chatFileInput" hidden />
+            </label>
+            <div class="composer-input-wrap">
+              <div id="chatPendingFile" class="pending-file-chip hidden"></div>
+              <input type="text" id="chatMessageInput" placeholder="Write a message..." autocomplete="off" />
+            </div>
+            <button class="btn btn-primary" type="submit">Send</button>
+          </form>
+        </div>
+      </section>
+    </main>
+
+    <!-- VIEW 5: PEOPLE & SUPPORT DIRECTORY -->
+    <main id="directoryView" class="page-shell hidden">
+      <section class="panel-card">
+        <div class="panel-header">
+          <div>
+            <span class="eyebrow">Marketplace Network</span>
+            <h1 id="directoryHeading">Clients &amp; Freelancers</h1>
+            <p class="muted">Start a direct conversation with active clients and freelancers on the platform.</p>
+          </div>
+        </div>
+        <div id="directoryGrid" class="directory-grid"></div>
+      </section>
+    </main>
+
+    <!-- MODAL: AUTHENTICATION (Login / Register) -->
+    <div id="authModal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-backdrop" data-close-modal="authModal"></div>
+      <div class="modal-card modal-sm">
+        <button class="modal-close" data-close-modal="authModal" type="button">✕</button>
+        <div class="auth-modal-header">
+          <span class="role-chip" id="authRoleLabel">Hire Freelancer</span>
+          <h2 id="authModalTitle">Sign In or Create Account</h2>
+        </div>
+
+        <div class="auth-mode-tabs">
+          <button class="auth-tab active" data-auth-tab="login" type="button">Sign In</button>
+          <button class="auth-tab" data-auth-tab="register" type="button">Create Account</button>
+        </div>
+
+        <form id="authForm" class="auth-form">
+          <input type="hidden" id="authRoleInput" value="client" />
+          <div id="registerOnlyFields" class="hidden">
+            <label class="field">
+              <span>Full Name *</span>
+              <input type="text" id="authNameInput" placeholder="Your full name" />
+            </label>
+            <label class="field">
+              <span>Headline / Role Title</span>
+              <input type="text" id="authTitleInput" placeholder="e.g. Product Manager or Full-Stack Developer" />
+            </label>
+            <label class="field">
+              <span>Skills (comma separated)</span>
+              <input type="text" id="authSkillsInput" placeholder="e.g. UI Design, Python, Copywriting" />
+            </label>
+          </div>
+
+          <label class="field">
+            <span>Email Address *</span>
+            <input type="email" id="authEmailInput" required placeholder="you@example.com" />
+          </label>
+          <label class="field">
+            <span>Password *</span>
+            <input type="password" id="authPasswordInput" required placeholder="Enter password" />
+          </label>
+
+          <button class="btn btn-primary btn-full" id="authSubmitBtn" type="submit">Continue</button>
+        </form>
+
+        <div class="demo-divider"><span>or try instantly</span></div>
+        <button class="btn btn-ghost btn-full" id="authQuickDemoBtn" type="button">
+          One-Click Demo Login for this Portal
+        </button>
+      </div>
+    </div>
+
+    <!-- MODAL: GIG DETAILS, ACCEPT, COMPLETE & REVIEW -->
+    <div id="gigModal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-backdrop" data-close-modal="gigModal"></div>
+      <div class="modal-card modal-lg">
+        <button class="modal-close" data-close-modal="gigModal" type="button">✕</button>
+        <div id="gigModalBody"></div>
+      </div>
+    </div>
+
+    <!-- MODAL: START NEW CHAT -->
+    <div id="newChatModal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-backdrop" data-close-modal="newChatModal"></div>
+      <div class="modal-card modal-sm">
+        <button class="modal-close" data-close-modal="newChatModal" type="button">✕</button>
+        <h2>Start a New Conversation</h2>
+        <p class="muted small">Choose a Client, Freelancer, or Admin to chat with.</p>
+        <div id="newChatUserList" class="new-chat-user-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

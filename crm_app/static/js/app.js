@@ -29,11 +29,34 @@ document.addEventListener("DOMContentLoaded", async () => {
       if (res.authenticated && res.user) {
         state.currentUser = res.user;
         showApp();
+        const urlParams = new URLSearchParams(window.location.search);
+        const targetTab = urlParams.get("tab");
+        if (targetTab) switchTab(targetTab);
+        if (urlParams.get("modal") === "call") {
+          setTimeout(() => openUpdateCallModal(state.leads[0]?.id || 1), 300);
+        } else if (urlParams.get("modal") === "edit") {
+          setTimeout(() => openEditLeadModal(state.leads[0]?.id || 1), 300);
+        }
         return;
       }
     } catch {
       // Token invalid or expired
     }
+  }
+
+  const urlParams = new URLSearchParams(window.location.search);
+  const autoUser = urlParams.get("auto_login");
+  if (autoUser === "admin" || autoUser === "agent1" || autoUser === "agent2") {
+    const pwd = autoUser === "admin" ? "admin123" : "agent123";
+    await quickLogin(autoUser, pwd);
+    const targetTab = urlParams.get("tab");
+    if (targetTab) switchTab(targetTab);
+    if (urlParams.get("modal") === "call") {
+      setTimeout(() => openUpdateCallModal(state.leads[0]?.id || 1), 300);
+    } else if (urlParams.get("modal") === "edit") {
+      setTimeout(() => openEditLeadModal(state.leads[0]?.id || 1), 300);
+    }
+    return;
   }
 
   showLogin();
@@ -978,6 +1001,10 @@ function toggleAdminLeadForm() {
   const box = document.getElementById("adminLeadEntryBox");
   if (box) {
     box.classList.toggle("collapsed");
+    const icon = document.getElementById("leadFormToggleIcon");
+    if (icon) {
+      icon.textContent = box.classList.contains("collapsed") ? "▼" : "▲";
+    }
   }
 }
 

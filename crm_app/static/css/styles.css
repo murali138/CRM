@@ -1558,6 +1558,10 @@ button, input, select, textarea {
     gap: 10px !important;
   }
 
+  .entry-button-wrap {
+    width: 100% !important;
+  }
+
   .entry-field {
     width: 100%;
   }

@@ -13,3 +13,5 @@ debug.keystore
 
 .env
 *.idsig
+koyeb.exe
+*.exe

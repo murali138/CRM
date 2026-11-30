@@ -2,6 +2,7 @@
 Data access repository implementing Telecalling CRM, authentication, lead assignment,
 one-tap call status tracking, follow-ups, and full CRM operations.
 """
+import os
 import io
 import csv
 import uuid
@@ -9,7 +10,7 @@ import sqlite3
 from typing import Dict, List, Any, Optional
 from datetime import datetime
 
-from .database import get_db, hash_password
+from .database import get_db, hash_password, get_db_path
 
 ALL_STAGES = [
     "Discovery",
@@ -197,6 +198,7 @@ class CRMRepository:
                 self.log_activity("lead", lid, "note", f"Lead entered: {name} (Auto-assigned to {ag_name})", conn=conn)
             else:
                 self.log_activity("lead", lid, "note", f"Lead entered: {name} (Phone: {phone})", conn=conn)
+            self.save_local_backup()
             return lid
 
     def list_leads(self, agent_id: int = None, status: str = None, search: str = None, only_followups: bool = False) -> List[Dict[str, Any]]:
@@ -298,6 +300,7 @@ class CRMRepository:
                     VALUES (?, ?, 'High', 'Pending', 'lead', ?, ?)
                 """, (f"Follow-up call with {lead_name}", due_date, lead_id, f"Scheduled for {followup_datetime.strip()}: {notes.strip()}"))
 
+            self.save_local_backup()
             return {
                 "lead_id": lead_id,
                 "status": status,
@@ -370,7 +373,10 @@ class CRMRepository:
             """, (req_name, req_phone, req_email, company, assigned_id, status, followup_datetime, notes, priority, value, lead_id))
 
             self.log_activity("lead", lead_id, "note", f"Lead details updated: {req_name}", conn=conn)
-            return cursor.rowcount > 0
+            ok = cursor.rowcount > 0
+        if ok:
+            self.save_local_backup()
+        return ok
 
     def delete_lead(self, lead_id: int) -> bool:
         """Delete a lead permanently and clean up any associated activity logs or tasks."""
@@ -379,7 +385,10 @@ class CRMRepository:
             cursor.execute("DELETE FROM activities WHERE entity_type = 'lead' AND entity_id = ?", (lead_id,))
             cursor.execute("DELETE FROM tasks WHERE entity_type = 'lead' AND entity_id = ?", (lead_id,))
             cursor.execute("DELETE FROM leads WHERE id = ?", (lead_id,))
-            return cursor.rowcount > 0
+            ok = cursor.rowcount > 0
+        if ok:
+            self.save_local_backup()
+        return ok
 
     def convert_lead(self, lead_id: int, deal_title: str = None, deal_stage: str = "Discovery") -> Dict[str, Any]:
         """Convert a lead into an active Contact and an initial Deal."""
@@ -1062,6 +1071,20 @@ class CRMRepository:
 
         return output.getvalue()
 
+    def save_local_backup(self) -> str:
+        """Auto-save current leads to a local CSV backup file on disk."""
+        try:
+            db_path = self.db_path or get_db_path()
+            backup_dir = os.path.dirname(db_path)
+            os.makedirs(backup_dir, exist_ok=True)
+            backup_path = os.path.join(backup_dir, "leads_backup.csv")
+            content = self.export_csv("leads")
+            with open(backup_path, "w", encoding="utf-8-sig") as f:
+                f.write(content)
+            return backup_path
+        except Exception:
+            return ""
+
     def get_sample_csv_template(self) -> str:
         """Generate a ready-to-use CSV template for bulk importing leads into SquareFeet CRM."""
         output = io.StringIO()
@@ -1211,6 +1234,9 @@ class CRMRepository:
                 except Exception as e:
                     skipped_count += 1
                     errors.append(f"Row {row_num}: {str(e)}")
+
+        if imported_count > 0:
+            self.save_local_backup()
 
         return {
             "success": True,

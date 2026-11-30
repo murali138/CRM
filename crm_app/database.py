@@ -170,22 +170,22 @@ def init_db(db_path: str = None, seed_if_empty: bool = True) -> None:
     """Initialize database tables and optionally seed if empty."""
     with get_db(db_path) as conn:
         conn.executescript(SCHEMA_SQL)
+        cursor = conn.cursor()
+        # Clean up legacy demo agents if present in existing databases
+        cursor.execute("DELETE FROM users WHERE username IN ('agent1', 'agent2')")
         if seed_if_empty:
-            cursor = conn.cursor()
             cursor.execute("SELECT COUNT(*) FROM users")
             count = cursor.fetchone()[0]
             if count == 0:
                 seed_data(conn)
 
 def seed_data(conn: sqlite3.Connection) -> None:
-    """Initialize system users (Admin and default agents) with zero demo data."""
+    """Initialize system users (Admin only) with zero demo data."""
     cursor = conn.cursor()
 
-    # 1. Users (Admin + Telecallers)
+    # 1. Users (Admin only)
     users = [
         ("admin", hash_password("admin123"), "Super Administrator", "admin"),
-        ("agent1", hash_password("agent123"), "Priya Sharma (Real Estate Consultant)", "agent"),
-        ("agent2", hash_password("agent123"), "Rahul Verma (Property Desk)", "agent"),
     ]
     cursor.executemany("""
         INSERT INTO users (username, password_hash, full_name, role)

@@ -22,11 +22,9 @@ This automatically initializes the database, starts the local server, and opens 
 
 | Role | Username / ID | Password | Access & Capabilities |
 | :--- | :--- | :--- | :--- |
-| **👑 Superuser / Admin** | `admin` | `admin123` | Enter new leads, assign to agents, view all leads, manage agents, pipeline & reports. |
-| **🎧 Agent 1** | `agent1` | `agent123` | Priya Sharma: Views assigned leads, 1-tap call, update call status, schedule follow-ups. |
-| **🎧 Agent 2** | `agent2` | `agent123` | Rahul Verma: Views assigned leads, 1-tap call, update call status, schedule follow-ups. |
+| **👑 Superuser / Admin** | `admin` | `admin123` | Enter new leads, assign to agents, view all leads, create & manage agents, pipeline & reports. |
 
-*(Admins can create unlimited additional agent accounts directly from the UI)*
+*(Admins can create unlimited custom telecaller / agent accounts directly from the Agents Roster in the UI)*
 
 ---
 
@@ -37,7 +35,7 @@ This automatically initializes the database, starts the local server, and opens 
   - **Full Name** (e.g. *Ramesh Kumar*)
   - **Mobile Number** (e.g. *+91 98765 43210*)
   - **Email ID** (e.g. *ramesh@example.com*)
-  - **Assign to Agent** (Dropdown: *Auto/Unassigned*, *Priya Sharma*, *Rahul Verma*, etc.)
+  - **Assign to Agent** (Dropdown: *Auto/Unassigned*, or specific agent)
   - **+ Add & Assign Lead** button.
 - Live overview of all leads across all agents with status badges and upcoming follow-ups.
 

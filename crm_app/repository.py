@@ -100,6 +100,19 @@ class CRMRepository:
             """, (username.strip(), hash_password(password), full_name.strip()))
             return cursor.lastrowid
 
+    def delete_agent(self, agent_id: int) -> bool:
+        """Delete an agent login account. Unassigns any leads assigned to this agent and removes user sessions."""
+        with get_db(self.db_path) as conn:
+            cursor = conn.cursor()
+            cursor.execute("SELECT role FROM users WHERE id = ?", (agent_id,))
+            row = cursor.fetchone()
+            if not row or row["role"] != "agent":
+                return False
+            cursor.execute("UPDATE leads SET assigned_agent_id = NULL WHERE assigned_agent_id = ?", (agent_id,))
+            cursor.execute("DELETE FROM sessions WHERE user_id = ?", (agent_id,))
+            cursor.execute("DELETE FROM users WHERE id = ?", (agent_id,))
+            return cursor.rowcount > 0
+
     # ==========================================
     # TELECALLING LEADS (ONE-TAP CALLING & STATUS)
     # ==========================================
@@ -1058,12 +1071,12 @@ class CRMRepository:
         ])
         writer.writerow([
             "Ramesh Kumar", "+91 98765 43210", "ramesh@example.com", "3BHK High-Rise Apartment",
-            "agent1", "New", "High", "Website",
+            "", "New", "High", "Website",
             "2026-12-05 14:00", "Inquired about 1650 sq.ft 3BHK flat on Outer Ring Road."
         ])
         writer.writerow([
             "Ananya Roy", "+91 98111 22334", "ananya@example.com", "2400 sq.ft Villa Plot",
-            "agent2", "Connected", "High", "Referral",
+            "", "Connected", "High", "Referral",
             "2026-12-06 11:30", "Customer interested in east-facing corner plot."
         ])
         writer.writerow([

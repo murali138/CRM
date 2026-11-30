@@ -784,7 +784,7 @@ function renderAgentsRoster() {
   if (!tbody) return;
 
   if (state.agents.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="7" class="text-muted" style="text-align: center; padding: 30px;">No agents found.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="8" class="text-muted" style="text-align: center; padding: 30px;">No agents found. Click "+ Create New Agent Login" to add agents.</td></tr>`;
     return;
   }
 
@@ -797,8 +797,26 @@ function renderAgentsRoster() {
       <td><strong>${a.total_calls_made || 0} calls</strong></td>
       <td><span style="color: var(--accent-emerald); font-weight: 700;">${a.interested_count || 0} interested</span></td>
       <td>${formatDate(a.created_at)}</td>
+      <td class="text-right">
+        <button class="btn btn-sm btn-outline" style="color: var(--accent-rose); border-color: rgba(244,63,94,0.3); padding: 4px 10px;" onclick="handleDeleteAgent(${a.id}, '${escapeHtml(a.username)}')">
+          🗑️ Remove
+        </button>
+      </td>
     </tr>
   `).join("");
+}
+
+async function handleDeleteAgent(agentId, username) {
+  if (!confirm(`Are you sure you want to remove agent @${username}? Any leads assigned to this agent will become unassigned.`)) {
+    return;
+  }
+  try {
+    await fetchApi(`/api/agents/${agentId}`, { method: "DELETE" });
+    showToast(`Agent @${username} removed successfully.`, "success");
+    await refreshAllData();
+  } catch (err) {
+    showToast(`Failed to remove agent: ${err.message}`, "error");
+  }
 }
 
 async function handleCreateAgent(e) {

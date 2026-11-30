@@ -279,8 +279,10 @@ class CRMRequestHandler(SimpleHTTPRequestHandler):
                 self.repo.logout_user(token)
                 return self._send_json(200, {"success": True})
 
-            # AGENTS: Create Agent
+            # AGENTS: Create Agent (Admin only)
             if path == "/api/agents":
+                if not current_user or current_user.get("role") != "admin":
+                    return self._send_error_json(403, "Admin authorization required to create agents")
                 username = body.get("username", "").strip()
                 password = body.get("password", "").strip()
                 full_name = body.get("full_name", "").strip()
@@ -475,6 +477,16 @@ class CRMRequestHandler(SimpleHTTPRequestHandler):
         path = parsed.path
 
         try:
+            if path.startswith("/api/agents/"):
+                current_user = self._get_current_user()
+                if not current_user or current_user.get("role") != "admin":
+                    return self._send_error_json(403, "Admin authorization required to delete agents")
+                aid = int(path.split("/")[-1])
+                ok = self.repo.delete_agent(aid)
+                if ok:
+                    return self._send_json(200, {"success": True, "message": "Agent deleted successfully"})
+                return self._send_error_json(404, "Agent not found or cannot be deleted")
+
             if path.startswith("/api/leads/"):
                 lid = int(path.split("/")[-1])
                 ok = self.repo.delete_lead(lid)

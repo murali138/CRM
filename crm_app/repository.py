@@ -373,8 +373,11 @@ class CRMRepository:
             return cursor.rowcount > 0
 
     def delete_lead(self, lead_id: int) -> bool:
+        """Delete a lead permanently and clean up any associated activity logs or tasks."""
         with get_db(self.db_path) as conn:
             cursor = conn.cursor()
+            cursor.execute("DELETE FROM activities WHERE entity_type = 'lead' AND entity_id = ?", (lead_id,))
+            cursor.execute("DELETE FROM tasks WHERE entity_type = 'lead' AND entity_id = ?", (lead_id,))
             cursor.execute("DELETE FROM leads WHERE id = ?", (lead_id,))
             return cursor.rowcount > 0
 

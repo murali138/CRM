@@ -358,6 +358,52 @@ class TestTelecallRestApi(unittest.TestCase):
         self.assertTrue(import_res["success"])
         self.assertEqual(import_res["imported"], 2)
 
+    def test_admin_lead_deletion(self):
+        _, admin_auth = self._request("POST", "/api/auth/login", {"username": "admin", "password": "admin123"})
+        admin_token = admin_auth["token"]
+
+        _, agent_auth = self._request("POST", "/api/auth/login", {"username": "testagent", "password": "agent123"})
+        agent_token = agent_auth["token"]
+
+        # 1. Admin creates a lead to be deleted
+        status, lead_res = self._request("POST", "/api/telecalling/leads", {
+            "name": "Lead To Delete",
+            "phone": "+91 91122 33445",
+            "email": "delete_me@example.com",
+            "assigned_agent_id": self.test_agent_id
+        }, token=admin_token)
+        self.assertEqual(status, 201)
+        lid = lead_res["id"]
+
+        # 2. Agent attempts to delete the lead -> MUST BE 403 FORBIDDEN
+        try:
+            self._request("DELETE", f"/api/telecalling/leads/{lid}", token=agent_token)
+            self.fail("Agent should NOT be allowed to delete leads")
+        except urllib.error.HTTPError as e:
+            self.assertEqual(e.code, 403)
+
+        # Also test /api/leads/ route
+        try:
+            self._request("DELETE", f"/api/leads/{lid}", token=agent_token)
+            self.fail("Agent should NOT be allowed to delete leads")
+        except urllib.error.HTTPError as e:
+            self.assertEqual(e.code, 403)
+
+        # 3. Admin deletes the lead -> MUST SUCCEED (200)
+        status, del_res = self._request("DELETE", f"/api/telecalling/leads/{lid}", token=admin_token)
+        self.assertEqual(status, 200)
+        self.assertTrue(del_res["success"])
+
+        # 4. Verify lead is deleted from database
+        self.assertIsNone(self.repo.get_lead(lid))
+
+        # 5. Deleting a non-existent lead -> 404
+        try:
+            self._request("DELETE", f"/api/telecalling/leads/{lid}", token=admin_token)
+            self.fail("Deleting non-existent lead should return 404")
+        except urllib.error.HTTPError as e:
+            self.assertEqual(e.code, 404)
+
 
 if __name__ == "__main__":
     unittest.main()

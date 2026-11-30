@@ -487,10 +487,16 @@ class CRMRequestHandler(SimpleHTTPRequestHandler):
                     return self._send_json(200, {"success": True, "message": "Agent deleted successfully"})
                 return self._send_error_json(404, "Agent not found or cannot be deleted")
 
-            if path.startswith("/api/leads/"):
-                lid = int(path.split("/")[-1])
+            if path.startswith("/api/telecalling/leads/") or path.startswith("/api/leads/"):
+                current_user = self._get_current_user()
+                if not current_user or current_user.get("role") != "admin":
+                    return self._send_error_json(403, "Admin authorization required to delete leads")
+                parts = path.split("/")
+                lid = int(parts[-1])
                 ok = self.repo.delete_lead(lid)
-                return self._send_json(200, {"success": ok})
+                if ok:
+                    return self._send_json(200, {"success": True, "message": "Lead deleted successfully"})
+                return self._send_error_json(404, "Lead not found")
 
             if path.startswith("/api/deals/"):
                 did = int(path.split("/")[-1])

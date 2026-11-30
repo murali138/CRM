@@ -501,6 +501,9 @@ function renderTelecallingQueue() {
             <button class="btn btn-sm btn-outline" style="border-color: #818cf8; color: #a5b4fc; margin-left: 8px;" onclick="openEditLeadModal(${l.id})" title="Admin: Edit lead name, phone, email, or agent">
               ✎ Edit Details
             </button>
+            <button class="btn btn-sm btn-outline" style="border-color: rgba(244,63,94,0.4); color: var(--accent-rose); margin-left: 6px;" onclick="handleDeleteLead(${l.id}, '${escapeHtml((l.name || '').replace(/'/g, "\\'"))}')" title="Admin: Delete lead permanently">
+              🗑️ Delete
+            </button>
           ` : ''}
         </div>
 
@@ -626,6 +629,32 @@ async function handleSaveEditLead(e) {
   } catch (err) {
     showToast(`Failed to update lead: ${err.message}`, "error");
   }
+}
+
+async function handleDeleteLead(leadId, leadName) {
+  if (state.currentUser?.role !== 'admin') {
+    showToast("Only Admin is permitted to delete leads.", "error");
+    return;
+  }
+  const displayName = leadName || `Lead #${leadId}`;
+  if (!confirm(`Are you sure you want to permanently delete "${displayName}"? This action cannot be undone.`)) {
+    return;
+  }
+  try {
+    await fetchApi(`/api/telecalling/leads/${leadId}`, { method: "DELETE" });
+    showToast(`Lead "${displayName}" deleted successfully.`, "success");
+    await refreshAllData();
+  } catch (err) {
+    showToast(`Failed to delete lead: ${err.message}`, "error");
+  }
+}
+
+async function handleDeleteLeadFromModal() {
+  const leadId = document.getElementById("editLeadId").value;
+  const leadName = document.getElementById("editLeadName").value;
+  if (!leadId) return;
+  closeModal("editLeadModal");
+  await handleDeleteLead(leadId, leadName);
 }
 
 // =============================================================================
@@ -770,6 +799,11 @@ function renderFollowupsTable() {
           <button class="btn btn-sm btn-outline" onclick="openUpdateCallModal(${f.id}, '${f.status}')">
             Update Call Outcome
           </button>
+          ${state.currentUser?.role === 'admin' ? `
+            <button class="btn btn-sm btn-outline" style="border-color: rgba(244,63,94,0.4); color: var(--accent-rose); margin-left: 6px; padding: 4px 8px;" onclick="handleDeleteLead(${f.id}, '${escapeHtml((f.name || '').replace(/'/g, "\\'"))}')" title="Admin: Delete lead">
+              🗑️
+            </button>
+          ` : ''}
         </td>
       </tr>
     `;

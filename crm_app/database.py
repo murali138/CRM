@@ -5,12 +5,29 @@ Supports Admin / Agent users, lead assignment, one-tap calling, and follow-up sc
 import os
 import sqlite3
 import hashlib
-from typing import Generator
+from typing import Generator, Any
 from contextlib import contextmanager
+
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except Exception:
+    pass
 
 DB_DIR = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.path.join(DB_DIR, "data")
 DEFAULT_DB_PATH = os.path.join(DATA_DIR, "crm.db")
+
+def is_turso_configured() -> bool:
+    """Check if Turso Cloud Database URL and Token are provided."""
+    url = os.environ.get("TURSO_DATABASE_URL") or os.environ.get("DATABASE_URL") or ""
+    token = os.environ.get("TURSO_AUTH_TOKEN") or ""
+    return bool(url.strip() and token.strip() and ("turso.io" in url or "libsql://" in url))
+
+def get_turso_credentials():
+    url = os.environ.get("TURSO_DATABASE_URL") or os.environ.get("DATABASE_URL") or ""
+    token = os.environ.get("TURSO_AUTH_TOKEN") or ""
+    return url.strip(), token.strip()
 
 def hash_password(pwd: str) -> str:
     """Generate SHA-256 hash for passwords."""
@@ -142,7 +159,23 @@ def get_db_path() -> str:
     os.makedirs(DATA_DIR, exist_ok=True)
     return os.environ.get("CRM_DB_PATH", DEFAULT_DB_PATH)
 
-def get_connection(db_path: str = None) -> sqlite3.Connection:
+def get_connection(db_path: str = None) -> Any:
+    # If a specific local SQLite file path is provided (e.g. in test suites), use it
+    if db_path is not None and not ("turso.io" in str(db_path) or "libsql://" in str(db_path)):
+        conn = sqlite3.connect(db_path, timeout=30.0, check_same_thread=False)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys = ON;")
+        try:
+            conn.execute("PRAGMA journal_mode = WAL;")
+        except Exception:
+            pass
+        return conn
+
+    if is_turso_configured():
+        from .turso_db import connect_turso
+        url, token = get_turso_credentials()
+        return connect_turso(url, token)
+
     if db_path is None:
         db_path = get_db_path()
     conn = sqlite3.connect(db_path, timeout=30.0, check_same_thread=False)
@@ -155,7 +188,7 @@ def get_connection(db_path: str = None) -> sqlite3.Connection:
     return conn
 
 @contextmanager
-def get_db(db_path: str = None) -> Generator[sqlite3.Connection, None, None]:
+def get_db(db_path: str = None) -> Generator[Any, None, None]:
     conn = get_connection(db_path)
     try:
         yield conn

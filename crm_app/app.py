@@ -17,7 +17,7 @@ if sys.platform == "win32":
 # Add parent dir to sys.path so crm_app package imports resolve correctly
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from crm_app.database import init_db, reset_database, get_db_path
+from crm_app.database import init_db, reset_database, get_db_path, is_turso_configured, get_turso_credentials
 from crm_app.server import run_server
 
 import signal
@@ -44,7 +44,7 @@ def main():
     parser.add_argument("--reset-db", action="store_true", help="Reset database with fresh seed demo fixtures before starting")
     
     args = parser.parse_args()
-    db_path = os.environ.get("DATABASE_PATH") or get_db_path()
+    db_path = os.environ.get("DATABASE_PATH") or (None if is_turso_configured() else get_db_path())
 
     if args.reset_db:
         print("[CRM] Resetting database to clean production state...")
@@ -63,7 +63,13 @@ def main():
     print(f" * Local PC URL       : {local_url}")
     print(f" * Mobile / Wi-Fi URL : {wifi_url}")
     print(f" * APK Download URL   : {wifi_url}/squarefeet-crm.apk")
-    print(f" * Database location  : {db_path}")
+    if is_turso_configured():
+        t_url, _ = get_turso_credentials()
+        print(f" * Database Engine    : Turso Cloud SQL (LibSQL)")
+        print(f" * Database Endpoint  : {t_url}")
+    else:
+        print(f" * Database Engine    : Local SQLite")
+        print(f" * Database Location  : {db_path}")
     print(f" * Administrator      : admin / admin123")
     print("=" * 64)
     print(" Press Ctrl+C in this console to shut down the server.\n")

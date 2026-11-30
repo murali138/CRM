@@ -19,6 +19,10 @@ services:
         value: "0.0.0.0"
       - key: ENVIRONMENT
         value: "production"
+      - key: TURSO_DATABASE_URL
+        value: "libsql://squarefeet-crm-murali138.aws-ap-south-1.turso.io"
+      - key: TURSO_AUTH_TOKEN
+        value: "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCJ9.eyJhIjoicnciLCJpYXQiOjE3OTYwNTI2MDEsImlkIjoiMDFhMjJkMTMtMTMwMS03MGYwLTgwZDgtZGY4NWRjYTNkMjhkIiwia2lkIjoiazBNRjNWcE43WE1uQmFseWpUWFRtQXJ0TmZlNWxZcHoyZFhYdmFNdEFwQSIsInJpZCI6ImRhY2Y1YzNkLThkYTEtNDEwZS04MDhkLWQ2ZWY5NTQzNmQyZiJ9.gho1adc__BakfVbNjNTyM5DPbxK2GvC5VPbkUWe2XMZqwkfOt2_ILeF3_XQ9F_MgsfwCdEWpoRoFBqR10LhDCw"
     health_checks:
       - http:
           path: /api/health

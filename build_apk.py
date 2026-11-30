@@ -317,27 +317,53 @@ public class MainActivity extends Activity {
 
     public void showServerUrlDialog() {
         AlertDialog.Builder builder = new AlertDialog.Builder(this);
-        builder.setTitle("Configure CRM Server URL");
+        builder.setTitle("Select CRM Server");
+        String[] options = new String[] {
+            "Render Cloud (squarefeet-crm.onrender.com)",
+            "Hostinger VPS / Domain (Custom)",
+            "Local Wi-Fi (10.44.134.189)",
+            "Enter Custom URL",
+            "Load Offline Local Bundle"
+        };
+        builder.setItems(options, (dialog, which) -> {
+            if (which == 0) {
+                switchServer("https://squarefeet-crm.onrender.com");
+            } else if (which == 1 || which == 3) {
+                promptCustomServerUrl();
+            } else if (which == 2) {
+                switchServer("http://10.44.134.189:8050");
+            } else if (which == 4) {
+                webView.loadUrl("file:///android_asset/www/index.html");
+            }
+        });
+        builder.setNegativeButton("Cancel", null);
+        builder.show();
+    }
+
+    private void promptCustomServerUrl() {
+        AlertDialog.Builder builder = new AlertDialog.Builder(this);
+        builder.setTitle("Hostinger / Custom Server URL");
         final EditText input = new EditText(this);
+        input.setHint("e.g. https://crm.yourdomain.com or IP:8050");
         input.setText(prefs.getString(PREF_SERVER_URL, DEFAULT_SERVER_URL));
         builder.setView(input);
-
         builder.setPositiveButton("Connect", (dialog, which) -> {
             String newUrl = input.getText().toString().trim();
-            if (!newUrl.startsWith("http://") && !newUrl.startsWith("https://")) {
-                newUrl = "http://" + newUrl;
+            if (!newUrl.isEmpty()) {
+                if (!newUrl.startsWith("http://") && !newUrl.startsWith("https://")) {
+                    newUrl = "http://" + newUrl;
+                }
+                switchServer(newUrl);
             }
-            prefs.edit().putString(PREF_SERVER_URL, newUrl).apply();
-            webView.loadUrl(newUrl);
-            Toast.makeText(this, "Connecting to " + newUrl, Toast.LENGTH_SHORT).show();
         });
-
-        builder.setNegativeButton("Load Offline", (dialog, which) -> {
-            webView.loadUrl("file:///android_asset/www/index.html");
-        });
-
-        builder.setNeutralButton("Cancel", null);
+        builder.setNegativeButton("Cancel", null);
         builder.show();
+    }
+
+    private void switchServer(String newUrl) {
+        prefs.edit().putString(PREF_SERVER_URL, newUrl).apply();
+        webView.loadUrl(newUrl);
+        Toast.makeText(this, "Connecting to: " + newUrl, Toast.LENGTH_SHORT).show();
     }
 
     @Override

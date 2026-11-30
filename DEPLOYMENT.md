@@ -1,6 +1,6 @@
 # Production Deployment Guide: Free & Open-Source Cloud Hosting
 
-This guide provides simple, step-by-step instructions to deploy **SquareFeet CRM** to production for **free**, with automatic HTTPS encryption, global 24/7 access, and persistent database storage.
+This guide provides simple, step-by-step instructions to deploy **SquareFeet CRM** to production, with automatic HTTPS encryption, global 24/7 access, and persistent Turso Cloud database storage.
 
 ---
 
@@ -14,7 +14,62 @@ Live URL: `https://squarefeet-crm.onrender.com`
 
 ---
 
-## ⚡ Option 2: Koyeb Cloud (Recommended Free Backup Server — Zero Cold Starts)
+## 🌐 Option 2: Hostinger Server (VPS & Cloud / Web Hosting)
+
+SquareFeet CRM includes full out-of-the-box support for both **Hostinger VPS** (Ubuntu/Debian) and **Hostinger Web/Cloud Hosting** (hPanel Python App).
+
+### 🚀 Method A: Hostinger VPS (Recommended — 1-Command Automated Setup)
+
+If you have a Hostinger KVM VPS running Ubuntu 20.04, 22.04, 24.04, or Debian:
+1. Connect to your Hostinger VPS via SSH:
+   ```bash
+   ssh root@YOUR_HOSTINGER_SERVER_IP
+   ```
+2. Clone the repository and run the automated installer:
+   ```bash
+   git clone https://github.com/murali138/CRM.git /var/www/squarefeet-crm
+   cd /var/www/squarefeet-crm
+   sudo bash hostinger/deploy.sh
+   ```
+3. Enter your domain name (e.g. `crm.yourdomain.com`) or VPS IP when prompted.
+4. **What the script automatically configures:**
+   - Installs Python 3, venv, Git, Nginx, Certbot, and UFW firewall.
+   - Sets up the `squarefeet-crm.service` systemd service for 24/7 background operation.
+   - Configures the high-performance Nginx reverse proxy with gzip compression and caching.
+   - Connects to your Turso Cloud SQL database.
+   - Automatically provisions a **Free Let's Encrypt SSL certificate** with auto-renewal.
+
+---
+
+### 🐳 Method B: Hostinger VPS via Docker Compose
+
+If your Hostinger VPS has Docker installed:
+```bash
+git clone https://github.com/murali138/CRM.git
+cd CRM
+docker compose -f hostinger/docker-compose.hostinger.yml up -d
+```
+The CRM will start on port `8050` with automatic container restart and cloud database synchronization.
+
+---
+
+### 📦 Method C: Hostinger Web / Cloud Hosting (hPanel Python App)
+
+If you are using Hostinger Shared, Cloud, or Business Web Hosting with hPanel:
+1. Upload this codebase to your Hostinger website directory (e.g. `public_html/crm` or `domains/yourdomain.com/public_html`).
+2. Log in to **Hostinger hPanel**.
+3. Navigate to **Websites** -> **Manage** -> **Setup Python App** (or Advanced -> Python Selector).
+4. Configure the application:
+   - **Python version**: Select `3.10`, `3.11`, or `3.12`
+   - **Application root**: Path to your uploaded directory
+   - **Application startup file**: `passenger_wsgi.py`
+   - **Application entry point**: `application`
+5. Click **Create** (or **Restart**).
+6. SquareFeet CRM will run natively using Hostinger's Phusion Passenger WSGI engine connected to Turso Cloud SQL.
+
+---
+
+## ⚡ Option 3: Koyeb Cloud (Recommended Free Backup Server — Zero Cold Starts)
 
 Koyeb offers a **100% Free Eco Tier** that runs 24/7 without the spin-down delays of other free tiers:
 
@@ -32,7 +87,7 @@ Koyeb offers a **100% Free Eco Tier** that runs 24/7 without the spin-down delay
 
 ---
 
-## 🤗 Option 3: Hugging Face Spaces (100% Free Docker Container — No Credit Card Needed)
+## 🤗 Option 4: Hugging Face Spaces (100% Free Docker Container — No Credit Card Needed)
 
 Hugging Face Spaces provides **2 vCPU, 16 GB RAM, and 50 GB storage** 100% free with no credit card required:
 
@@ -50,7 +105,7 @@ Hugging Face Spaces provides **2 vCPU, 16 GB RAM, and 50 GB storage** 100% free 
 
 ---
 
-## 🪂 Option 4: Fly.io (Free with Persistent Volume)
+## 🪂 Option 5: Fly.io (Free with Persistent Volume)
 
 Fly.io provides a free tier that supports persistent disk volumes so your SQLite database is saved even if the server restarts.
 
@@ -74,7 +129,7 @@ Fly.io provides a free tier that supports persistent disk volumes so your SQLite
 
 ---
 
-## 🐳 Option 3: Deploy on Any Free Linux VPS (Docker Compose)
+## 🐳 Option 6: Deploy on Any Free Linux VPS (Docker Compose)
 
 If you have a free VPS (e.g. **Oracle Cloud Always Free**, AWS Free Tier EC2, or a private Linux server):
 
@@ -90,30 +145,14 @@ If you have a free VPS (e.g. **Oracle Cloud Always Free**, AWS Free Tier EC2, or
    ```
 4. The server runs on port 8050. Data is safely stored in Docker volume `crm_storage`.
 
-### (Optional) Free Automatic SSL with Caddy:
-Create `/etc/caddy/Caddyfile`:
-```caddy
-crm.yourdomain.com {
-    reverse_proxy localhost:8050
-}
-```
-Caddy automatically provisions and renews free Let's Encrypt SSL certificates.
-
 ---
 
 ## 📱 Connecting Your Android APK to Production
 
-Once your CRM is live on the public internet (e.g. `https://squarefeet-crm.onrender.com`):
+Once your CRM is live on Render or Hostinger (e.g. `https://squarefeet-crm.onrender.com` or `https://crm.yourdomain.com`):
 
 ### In-App 1-Click Update:
 1. Open the **SquareFeet CRM** Android APK on any smartphone.
-2. Tap the **⚙️** icon in the top header.
-3. Enter your production URL (e.g. `https://squarefeet-crm.onrender.com`).
-4. Tap **Save & Connect**. The app will connect to your live production cloud server!
-
-### Or Rebuild APK with Production Default:
-In [`build_apk.py`](build_apk.py), change line 173:
-```java
-private static final String DEFAULT_SERVER_URL = "https://your-crm-name.onrender.com";
-```
-Run `python build_apk.py` to produce an APK pre-configured to your cloud server.
+2. Tap the **⚙️** icon in the top header or on the login screen.
+3. Select a preset (Render Cloud, Hostinger VPS, Local Wi-Fi) or enter your custom domain URL.
+4. Tap **Save & Connect**. The app will immediately connect to your live production server!

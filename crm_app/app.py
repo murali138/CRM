@@ -47,7 +47,7 @@ def main():
     db_path = os.environ.get("DATABASE_PATH") or get_db_path()
 
     if args.reset_db:
-        print("[CRM] Resetting database with sample demo fixtures...")
+        print("[CRM] Resetting database to clean production state...")
         reset_database(db_path)
     else:
         init_db(db_path, seed_if_empty=True)
@@ -64,8 +64,7 @@ def main():
     print(f" * Mobile / Wi-Fi URL : {wifi_url}")
     print(f" * APK Download URL   : {wifi_url}/squarefeet-crm.apk")
     print(f" * Database location  : {db_path}")
-    print(f" * Default Admin      : admin / admin123")
-    print(f" * Default Agents     : agent1 / agent123, agent2 / agent123")
+    print(f" * Administrator      : admin / admin123")
     print("=" * 64)
     print(" Press Ctrl+C in this console to shut down the server.\n")
 

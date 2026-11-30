@@ -44,21 +44,6 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
   }
 
-  const urlParams = new URLSearchParams(window.location.search);
-  const autoUser = urlParams.get("auto_login");
-  if (autoUser === "admin" || autoUser === "agent1" || autoUser === "agent2") {
-    const pwd = autoUser === "admin" ? "admin123" : "agent123";
-    await quickLogin(autoUser, pwd);
-    const targetTab = urlParams.get("tab");
-    if (targetTab) switchTab(targetTab);
-    if (urlParams.get("modal") === "call") {
-      setTimeout(() => openUpdateCallModal(state.leads[0]?.id || 1), 300);
-    } else if (urlParams.get("modal") === "edit") {
-      setTimeout(() => openEditLeadModal(state.leads[0]?.id || 1), 300);
-    }
-    return;
-  }
-
   showLogin();
 });
 
@@ -158,12 +143,6 @@ function setupEventListeners() {
     themeBtn.addEventListener("click", toggleTheme);
   }
 
-  // Reset database button
-  const resetBtn = document.getElementById("resetDbBtn");
-  if (resetBtn) {
-    resetBtn.addEventListener("click", handleResetDatabase);
-  }
-
   // Modal overlay click to close
   document.querySelectorAll(".modal-overlay").forEach(overlay => {
     overlay.addEventListener("click", (e) => {
@@ -182,27 +161,6 @@ async function handleLogin(e) {
   const username = document.getElementById("loginUsername").value.trim();
   const password = document.getElementById("loginPassword").value.trim();
 
-  try {
-    const res = await fetchApi("/api/auth/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ username, password })
-    });
-
-    state.token = res.token;
-    state.currentUser = res.user;
-    localStorage.setItem("squarefeet_token", res.token);
-    localStorage.setItem("telecall_token", res.token);
-    showToast(`Welcome back, ${res.user.full_name}!`, "success");
-    showApp();
-  } catch (err) {
-    showToast(`Login failed: ${err.message}`, "error");
-  }
-}
-
-async function quickLogin(username, password) {
-  document.getElementById("loginUsername").value = username;
-  document.getElementById("loginPassword").value = password;
   try {
     const res = await fetchApi("/api/auth/login", {
       method: "POST",
@@ -1041,17 +999,6 @@ function toggleTheme() {
     document.body.classList.remove("theme-light");
     localStorage.setItem("telecall_theme", "dark");
     document.getElementById("themeLabel").textContent = "Dark Mode";
-  }
-}
-
-async function handleResetDatabase() {
-  if (!confirm("Reset database with fresh demo telecalling leads and accounts?")) return;
-  try {
-    await fetchApi("/api/database/reset", { method: "POST" });
-    showToast("Database reset with demo telecalling leads!", "success");
-    await refreshAllData();
-  } catch (err) {
-    showToast(`Reset failed: ${err.message}`, "error");
   }
 }
 

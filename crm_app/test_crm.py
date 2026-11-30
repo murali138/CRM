@@ -114,6 +114,7 @@ class TestTelecallRepository(unittest.TestCase):
         self.assertTrue(any(f["id"] == lid for f in followups))
 
     def test_telecalling_stats(self):
+        self.repo.create_lead({"name": "Stats Lead", "phone": "+91 99999 11111", "status": "New"})
         stats = self.repo.get_telecalling_stats()
         self.assertIn("total_leads", stats)
         self.assertIn("new_leads", stats)

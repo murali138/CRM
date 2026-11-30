@@ -178,10 +178,10 @@ def init_db(db_path: str = None, seed_if_empty: bool = True) -> None:
                 seed_data(conn)
 
 def seed_data(conn: sqlite3.Connection) -> None:
-    """Populate database with rich, realistic telecalling and CRM data."""
+    """Initialize system users (Admin and default agents) with zero demo data."""
     cursor = conn.cursor()
 
-    # 1. Users (Admin + Agents)
+    # 1. Users (Admin + Telecallers)
     users = [
         ("admin", hash_password("admin123"), "Super Administrator", "admin"),
         ("agent1", hash_password("agent123"), "Priya Sharma (Real Estate Consultant)", "agent"),
@@ -191,84 +191,6 @@ def seed_data(conn: sqlite3.Connection) -> None:
         INSERT INTO users (username, password_hash, full_name, role)
         VALUES (?, ?, ?, ?)
     """, users)
-
-    # 2. Companies / Real Estate Developments
-    companies = [
-        ("Prestige Square Properties", "Residential High-Rise", "https://prestigesquare.in", "+91 98765 43210", "sales@prestigesquare.in", "Outer Ring Road, Bangalore", 50000000.0, 120),
-        ("Green Valley Villas", "Gated Villa Community", "https://greenvalleyvillas.com", "+91 98111 22334", "info@greenvalleyvillas.com", "Airport Highway, Delhi NCR", 75000000.0, 85),
-        ("Emerald Heights Residency", "Luxury Apartments", "https://emeraldheights.in", "+91 99222 33445", "enquiry@emeraldheights.in", "Bandra Kurla Complex, Mumbai", 120000000.0, 200),
-        ("Skyline Urban Spaces", "Commercial & Retail", "https://skylineurban.org", "+91 96444 55667", "leasing@skylineurban.org", "Anna Salai, Chennai", 65000000.0, 90),
-        ("TechPark Square Commercial", "IT Office Parks", "https://techparksquare.co", "+91 95555 66778", "contact@techparksquare.co", "HITEC City, Hyderabad", 85000000.0, 110),
-    ]
-    cursor.executemany("""
-        INSERT INTO companies (name, industry, website, phone, email, address, annual_revenue, employee_count)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    """, companies)
-
-    # 3. Contacts
-    contacts = [
-        ("Ramesh", "Kumar", 1, "ramesh.k@prestigesquare.in", "+91 98765 43210", "Prospective Buyer", "Active", "Inquired about 1650 sq.ft 3BHK flat in Bangalore."),
-        ("Ananya", "Roy", 2, "ananya.roy@greenvalley.com", "+91 98111 22334", "Prospective Buyer", "Active", "Interested in 2400 sq.ft villa plot on Airport Road."),
-        ("Vikram", "Malhotra", 3, "vikram@malhotragroup.in", "+91 99222 33445", "High Net-Worth Investor", "Active", "Looking for 3200 sq.ft luxury penthouse in BKC."),
-        ("Pooja", "Hegde", 4, "pooja.h@zenithhealth.org", "+91 96444 55667", "Commercial Lessee", "Active", "Needs 4500 sq.ft clinic space with dedicated parking."),
-        ("Karthik", "Srinivasan", 5, "karthik.s@technova.co", "+91 95555 66778", "Property Investor", "Active", "Evaluating 1150 sq.ft 2BHK units for rental yields."),
-    ]
-    cursor.executemany("""
-        INSERT INTO contacts (first_name, last_name, company_id, email, phone, title, status, notes)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    """, contacts)
-
-    # 4. Leads (With Phone, Email, Assigned Agent, Call Status & Follow-ups)
-    # Agent 1 (ID 2), Agent 2 (ID 3)
-    leads = [
-        ("Ramesh Kumar", "+91 98765 43210", "ramesh.k@gmail.com", "Prestige Square 3BHK", 2, "New", "", "Fresh lead entered by admin. Inbounded for 1650 sq.ft 3BHK apartment inquiry.", 0, None, "Website", "High", 25000.0, 85),
-        ("Ananya Roy", "+91 98111 22334", "ananya.roy@yahoo.com", "Green Valley Villa Plot", 2, "Connected", "2026-11-16 11:00", "Answered phone. Looking for 2400 sq.ft east-facing villa plot. Requested callback tomorrow 11 AM.", 1, "2026-11-15 10:30", "Referral", "High", 45000.0, 90),
-        ("Vikram Malhotra", "+91 99222 33445", "vikram@malhotragroup.in", "Emerald Heights 4BHK Penthouse", 2, "Interested", "2026-11-17 15:30", "Interested in 3200 sq.ft luxury penthouse with terrace garden. Send floor plan and pricing brochure before call.", 2, "2026-11-15 11:15", "Property Expo", "High", 65000.0, 95),
-        ("Suresh Patel", "+91 97333 44556", "suresh.patel@pateltrading.com", "Skyline Urban Retail", 2, "Not Interested", "", "Looking for ground floor retail space under 400 sq.ft only. Current units are 800+ sq.ft.", 1, "2026-11-14 16:45", "Cold Outreach", "Low", 12000.0, 20),
-        ("Pooja Hegde", "+91 96444 55667", "pooja.h@zenithhealth.org", "TechPark Commercial Office", 3, "New", "", "Lead assigned by admin. Inquired about 4500 sq.ft warm-shell commercial clinic space.", 0, None, "Inbound", "Medium", 30000.0, 70),
-        ("Karthik Srinivasan", "+91 95555 66778", "karthik.s@technova.co", "Prestige Square 2BHK", 3, "Connected", "2026-11-16 16:00", "Spoke briefly. Looking for 1150 sq.ft 2BHK for investment. Requested master plan PDF.", 1, "2026-11-15 12:00", "Website", "Medium", 38000.0, 75),
-        ("Meera Nair", "+91 94666 77889", "meera.nair@nairconsulting.com", "Green Valley Lakeview Villa", 3, "Interested", "2026-11-18 10:30", "Site visit scheduled for weekend. Very keen on 2800 sq.ft 4BHK duplex villa.", 3, "2026-11-15 09:30", "Direct Inquiry", "High", 50000.0, 92),
-        ("Dinesh Verma", "+91 93777 88990", "dinesh@vermaauto.in", "Emerald Heights 1BHK", 3, "Not Interested", "", "Looking for rental apartments only, not purchase.", 1, "2026-11-13 14:20", "Cold Outreach", "Low", 8000.0, 15),
-    ]
-    cursor.executemany("""
-        INSERT INTO leads (name, phone, email, company, assigned_agent_id, status, followup_datetime, notes, call_count, last_called_at, source, priority, value, score)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    """, leads)
-
-    # 5. Deals
-    deals = [
-        ("Sun Enterprises Core Suite", 1, 1, "Proposal Sent", 25000.0, "2026-11-30", 65, "Proposal sent to Ramesh Kumar."),
-        ("Roy Logistics Route Tracker", 2, 2, "Demo / Meeting", 45000.0, "2026-12-10", 50, "Walkthrough scheduled with Ananya."),
-        ("Malhotra Textiles Multi-License", 3, 3, "Negotiation", 65000.0, "2026-11-25", 85, "Contract redlines underway."),
-        ("Zenith Healthcare Portal", 4, 4, "Discovery", 30000.0, "2026-12-15", 30, "Initial scoping with Pooja Hegde."),
-        ("TechNova Cloud API Integration", 5, 5, "Closed Won", 38000.0, "2026-10-28", 100, "Signed and onboarding complete!"),
-    ]
-    cursor.executemany("""
-        INSERT INTO deals (title, company_id, contact_id, stage, value, close_date, probability, notes)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    """, deals)
-
-    # 6. Tasks
-    tasks = [
-        ("Follow up call with Ananya Roy", "2026-11-16", "High", "Pending", "lead", 2, "Call at 11:00 AM regarding tracker demo."),
-        ("Send quotation to Vikram Malhotra", "2026-11-16", "High", "Pending", "lead", 3, "Email enterprise quote before 3:30 PM call."),
-        ("Call Karthik Srinivasan with Tech PDF", "2026-11-16", "Medium", "Pending", "lead", 6, "Review technical documentation over call."),
-    ]
-    cursor.executemany("""
-        INSERT INTO tasks (title, due_date, priority, status, entity_type, entity_id, notes)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
-    """, tasks)
-
-    # 7. Activities
-    activities = [
-        ("lead", 2, "call", "Phone call with Ananya Roy", "Answered call, requested callback tomorrow at 11:00 AM."),
-        ("lead", 3, "call", "Interested - Call with Vikram Malhotra", "Discussed requirements, customer requested pricing quotation."),
-        ("lead", 7, "call", "Interested - Discussion with Meera Nair", "Agreed on terms. Follow-up scheduled for contract signing."),
-    ]
-    cursor.executemany("""
-        INSERT INTO activities (entity_type, entity_id, activity_type, summary, details)
-        VALUES (?, ?, ?, ?, ?)
-    """, activities)
 
 def reset_database(db_path: str = None) -> None:
     """Wipe all existing tables and re-seed clean telecalling & CRM data."""

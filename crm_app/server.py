@@ -321,10 +321,12 @@ class CRMRequestHandler(SimpleHTTPRequestHandler):
                 result = self.repo.convert_lead(lid, deal_title=deal_title, deal_stage=deal_stage)
                 return self._send_json(200, {"success": True, "data": result})
 
-            # RESET DATABASE
+            # RESET DATABASE (Admin only)
             if path == "/api/database/reset":
+                if not current_user or current_user.get("role") != "admin":
+                    return self._send_error_json(403, "Administrator access required")
                 reset_database(self.repo.db_path)
-                return self._send_json(200, {"success": True, "message": "Database reset with telecalling fixtures."})
+                return self._send_json(200, {"success": True, "message": "Database reset to clean state."})
 
             # COMPANIES
             if path == "/api/companies":

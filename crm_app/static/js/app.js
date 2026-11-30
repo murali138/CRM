@@ -257,7 +257,7 @@ function getApiBaseUrl() {
     }
   }
   if (!server) {
-    server = "http://10.44.134.189:8050";
+    server = "https://7b58dab9ad15cd.app.lhr.life";
   }
   return server.replace(/\/+$/, "");
 }
@@ -278,6 +278,28 @@ async function fetchApi(url, options = {}) {
   try {
     res = await fetch(fullUrl, options);
   } catch (netErr) {
+    // If in Android APK, fall back to native Java HTTP bridge (bypasses WebView CORS/file policies)
+    if (window.AndroidApp && typeof window.AndroidApp.executeHttp === "function") {
+      try {
+        const method = options.method || "GET";
+        const bodyStr = options.body ? (typeof options.body === "string" ? options.body : JSON.stringify(options.body)) : "";
+        const rawJson = window.AndroidApp.executeHttp(fullUrl, method, bodyStr, state.token || "");
+        const parsed = JSON.parse(rawJson);
+        if (parsed.statusCode >= 200 && parsed.statusCode < 300) {
+          return parsed.data;
+        } else if (parsed.statusCode > 0) {
+          throw new Error(parsed.data?.error || `HTTP ${parsed.statusCode}`);
+        } else {
+          throw new Error(parsed.error || "Connection refused");
+        }
+      } catch (nativeErr) {
+        const targetHost = baseUrl || window.location.origin;
+        throw new Error(
+          `Cannot connect to CRM server at ${targetHost} (${nativeErr.message}). Check Wi-Fi connection or tap ⚙️ to set server IP.`
+        );
+      }
+    }
+
     const targetHost = baseUrl || window.location.origin;
     throw new Error(
       `Cannot connect to server at ${targetHost}. Please check your Wi-Fi connection (PC IP: 10.44.134.189:8050) or tap ⚙️ to configure IP.`

@@ -178,7 +178,7 @@ public class MainActivity extends Activity {
     private ProgressBar progressBar;
     private SharedPreferences prefs;
     private static final String PREF_SERVER_URL = "server_url";
-    private static final String DEFAULT_SERVER_URL = "http://10.44.134.189:8050";
+    private static final String DEFAULT_SERVER_URL = "https://7b58dab9ad15cd.app.lhr.life";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -193,7 +193,7 @@ public class MainActivity extends Activity {
 
         prefs = getSharedPreferences("squarefeet_prefs", Context.MODE_PRIVATE);
         String currentUrl = prefs.getString(PREF_SERVER_URL, "");
-        if (currentUrl.isEmpty() || currentUrl.contains("192.168.1.11")) {
+        if (currentUrl.isEmpty() || currentUrl.contains("192.168.1.11") || currentUrl.contains("10.44.134.189")) {
             prefs.edit().putString(PREF_SERVER_URL, DEFAULT_SERVER_URL).apply();
         }
 
@@ -225,6 +225,8 @@ public class MainActivity extends Activity {
         settings.setDatabaseEnabled(true);
         settings.setAllowFileAccess(true);
         settings.setAllowContentAccess(true);
+        settings.setAllowUniversalAccessFromFileURLs(true);
+        settings.setAllowFileAccessFromFileURLs(true);
 
         // Mobile responsive viewport settings: match device CSS pixel ratio 1:1
         settings.setUseWideViewPort(true);
@@ -365,6 +367,46 @@ public class MainActivity extends Activity {
                     clean = "http://" + clean;
                 }
                 prefs.edit().putString(PREF_SERVER_URL, clean).apply();
+            }
+        }
+
+        @JavascriptInterface
+        public String executeHttp(String urlStr, String method, String body, String token) {
+            try {
+                java.net.URL url = new java.net.URL(urlStr);
+                java.net.HttpURLConnection conn = (java.net.HttpURLConnection) url.openConnection();
+                conn.setRequestMethod(method != null ? method.toUpperCase() : "GET");
+                conn.setConnectTimeout(8000);
+                conn.setReadTimeout(12000);
+                conn.setRequestProperty("Content-Type", "application/json");
+                conn.setRequestProperty("Accept", "application/json");
+                if (token != null && !token.isEmpty()) {
+                    conn.setRequestProperty("Authorization", "Bearer " + token);
+                }
+                if (("POST".equalsIgnoreCase(method) || "PUT".equalsIgnoreCase(method)) && body != null && !body.isEmpty()) {
+                    conn.setDoOutput(true);
+                    try (java.io.OutputStream os = conn.getOutputStream()) {
+                        os.write(body.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    }
+                }
+                int code = conn.getResponseCode();
+                java.io.InputStream is = (code >= 200 && code < 400) ? conn.getInputStream() : conn.getErrorStream();
+                StringBuilder sb = new StringBuilder();
+                if (is != null) {
+                    try (java.io.BufferedReader br = new java.io.BufferedReader(new java.io.InputStreamReader(is, java.nio.charset.StandardCharsets.UTF_8))) {
+                        String line;
+                        while ((line = br.readLine()) != null) {
+                            sb.append(line);
+                        }
+                    }
+                }
+                String resp = sb.toString().trim();
+                if (!resp.startsWith("{") && !resp.startsWith("[")) {
+                    resp = "{\\\"message\\\":\\\"" + resp.replace((char) 34, (char) 39) + "\\\"}";
+                }
+                return "{\\\"statusCode\\\":" + code + ",\\\"data\\\":" + resp + "}";
+            } catch (Exception e) {
+                return "{\\\"statusCode\\\":0,\\\"error\\\":\\\"" + e.getClass().getSimpleName() + ": " + (e.getMessage() != null ? e.getMessage().replace((char) 34, (char) 39) : "network error") + "\\\"}";
             }
         }
 

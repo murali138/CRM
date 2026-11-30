@@ -72,8 +72,8 @@ def create_manifest():
     manifest_content = """<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.squarefeet.crm"
-    android:versionCode="3"
-    android:versionName="2.0">
+    android:versionCode="5"
+    android:versionName="2.2">
 
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="35" />
 
@@ -158,12 +158,15 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.net.Uri;
+import android.net.http.SslError;
 import android.os.Bundle;
 import android.view.KeyEvent;
 import android.view.View;
 import android.webkit.JavascriptInterface;
+import android.webkit.SslErrorHandler;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
+import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -193,7 +196,11 @@ public class MainActivity extends Activity {
 
         prefs = getSharedPreferences("squarefeet_prefs", Context.MODE_PRIVATE);
         String currentUrl = prefs.getString(PREF_SERVER_URL, "");
-        if (currentUrl.isEmpty() || currentUrl.contains("192.168.1.11") || currentUrl.contains("10.44.134.189") || currentUrl.contains("lhr.life")) {
+        if (currentUrl.isEmpty() 
+            || currentUrl.contains("192.168.1.11") 
+            || currentUrl.contains("10.44.134.189") 
+            || currentUrl.contains("lhr.life")
+            || currentUrl.contains("localhost")) {
             prefs.edit().putString(PREF_SERVER_URL, DEFAULT_SERVER_URL).apply();
         }
 
@@ -278,12 +285,27 @@ public class MainActivity extends Activity {
             }
 
             @Override
+            public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+                if (request != null && request.isForMainFrame()) {
+                    String url = request.getUrl().toString();
+                    if (url.startsWith("http")) {
+                        Toast.makeText(MainActivity.this, "Connecting to local offline bundle...", Toast.LENGTH_SHORT).show();
+                        view.loadUrl("file:///android_asset/www/index.html");
+                    }
+                }
+            }
+
+            @Override
             public void onReceivedError(WebView view, int errorCode, String description, String failingUrl) {
-                // If remote server is unreachable, fall back to bundled offline assets
-                if (failingUrl.startsWith("http")) {
+                if (failingUrl != null && failingUrl.startsWith("http")) {
                     Toast.makeText(MainActivity.this, "Connecting to local offline bundle...", Toast.LENGTH_SHORT).show();
                     view.loadUrl("file:///android_asset/www/index.html");
                 }
+            }
+
+            @Override
+            public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
+                handler.proceed();
             }
         });
     }
@@ -376,8 +398,8 @@ public class MainActivity extends Activity {
                 java.net.URL url = new java.net.URL(urlStr);
                 java.net.HttpURLConnection conn = (java.net.HttpURLConnection) url.openConnection();
                 conn.setRequestMethod(method != null ? method.toUpperCase() : "GET");
-                conn.setConnectTimeout(8000);
-                conn.setReadTimeout(12000);
+                conn.setConnectTimeout(30000);
+                conn.setReadTimeout(45000);
                 conn.setRequestProperty("Content-Type", "application/json");
                 conn.setRequestProperty("Accept", "application/json");
                 if (token != null && !token.isEmpty()) {

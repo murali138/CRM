@@ -249,6 +249,11 @@ function getApiBaseUrl() {
   }
   // When running locally under file:// in Android APK:
   let server = localStorage.getItem("squarefeet_server_url") || localStorage.getItem("telecall_server_url");
+  if (server && (server.includes("lhr.life") || server.includes("192.168.1.11") || server.includes("10.44.134.189") || server.includes("localhost"))) {
+    localStorage.removeItem("squarefeet_server_url");
+    localStorage.removeItem("telecall_server_url");
+    server = null;
+  }
   if (!server && window.AndroidApp && typeof window.AndroidApp.getServerUrl === "function") {
     try {
       server = window.AndroidApp.getServerUrl();
@@ -256,7 +261,7 @@ function getApiBaseUrl() {
       console.warn("Could not read serverUrl from Android bridge:", e);
     }
   }
-  if (!server) {
+  if (!server || server.includes("lhr.life") || server.includes("192.168.1.11") || server.includes("10.44.134.189")) {
     server = "https://squarefeet-crm.onrender.com";
   }
   return server.replace(/\/+$/, "");

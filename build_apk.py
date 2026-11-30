@@ -178,7 +178,7 @@ public class MainActivity extends Activity {
     private ProgressBar progressBar;
     private SharedPreferences prefs;
     private static final String PREF_SERVER_URL = "server_url";
-    private static final String DEFAULT_SERVER_URL = "https://7b58dab9ad15cd.app.lhr.life";
+    private static final String DEFAULT_SERVER_URL = "https://squarefeet-crm.onrender.com";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -193,7 +193,7 @@ public class MainActivity extends Activity {
 
         prefs = getSharedPreferences("squarefeet_prefs", Context.MODE_PRIVATE);
         String currentUrl = prefs.getString(PREF_SERVER_URL, "");
-        if (currentUrl.isEmpty() || currentUrl.contains("192.168.1.11") || currentUrl.contains("10.44.134.189")) {
+        if (currentUrl.isEmpty() || currentUrl.contains("192.168.1.11") || currentUrl.contains("10.44.134.189") || currentUrl.contains("lhr.life")) {
             prefs.edit().putString(PREF_SERVER_URL, DEFAULT_SERVER_URL).apply();
         }
 

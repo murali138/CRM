@@ -257,7 +257,7 @@ function getApiBaseUrl() {
     }
   }
   if (!server) {
-    server = "https://7b58dab9ad15cd.app.lhr.life";
+    server = "https://squarefeet-crm.onrender.com";
   }
   return server.replace(/\/+$/, "");
 }

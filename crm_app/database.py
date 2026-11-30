@@ -18,15 +18,20 @@ DB_DIR = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.path.join(DB_DIR, "data")
 DEFAULT_DB_PATH = os.path.join(DATA_DIR, "crm.db")
 
+DEFAULT_TURSO_URL = "libsql://squarefeet-crm-murali138.aws-ap-south-1.turso.io"
+DEFAULT_TURSO_TOKEN = "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCJ9.eyJhIjoicnciLCJpYXQiOjE3OTYwNTI2MDEsImlkIjoiMDFhMjJkMTMtMTMwMS03MGYwLTgwZDgtZGY4NWRjYTNkMjhkIiwia2lkIjoiazBNRjNWcE43WE1uQmFseWpUWFRtQXJ0TmZlNWxZcHoyZFhYdmFNdEFwQSIsInJpZCI6ImRhY2Y1YzNkLThkYTEtNDEwZS04MDhkLWQ2ZWY5NTQzNmQyZiJ9.gho1adc__BakfVbNjNTyM5DPbxK2GvC5VPbkUWe2XMZqwkfOt2_ILeF3_XQ9F_MgsfwCdEWpoRoFBqR10LhDCw"
+
 def is_turso_configured() -> bool:
     """Check if Turso Cloud Database URL and Token are provided."""
-    url = os.environ.get("TURSO_DATABASE_URL") or os.environ.get("DATABASE_URL") or ""
-    token = os.environ.get("TURSO_AUTH_TOKEN") or ""
+    if os.environ.get("CRM_FORCE_SQLITE") == "1":
+        return False
+    url = os.environ.get("TURSO_DATABASE_URL") or os.environ.get("DATABASE_URL") or DEFAULT_TURSO_URL
+    token = os.environ.get("TURSO_AUTH_TOKEN") or DEFAULT_TURSO_TOKEN
     return bool(url.strip() and token.strip() and ("turso.io" in url or "libsql://" in url))
 
 def get_turso_credentials():
-    url = os.environ.get("TURSO_DATABASE_URL") or os.environ.get("DATABASE_URL") or ""
-    token = os.environ.get("TURSO_AUTH_TOKEN") or ""
+    url = os.environ.get("TURSO_DATABASE_URL") or os.environ.get("DATABASE_URL") or DEFAULT_TURSO_URL
+    token = os.environ.get("TURSO_AUTH_TOKEN") or DEFAULT_TURSO_TOKEN
     return url.strip(), token.strip()
 
 def hash_password(pwd: str) -> str:
@@ -159,9 +164,15 @@ def get_db_path() -> str:
     os.makedirs(DATA_DIR, exist_ok=True)
     return os.environ.get("CRM_DB_PATH", DEFAULT_DB_PATH)
 
+def is_test_db(path: Any) -> bool:
+    if not path:
+        return False
+    p = str(path).lower()
+    return "tmp" in p or "temp" in p or "test" in p
+
 def get_connection(db_path: str = None) -> Any:
-    # If a specific local SQLite file path is provided (e.g. in test suites), use it
-    if db_path is not None and not ("turso.io" in str(db_path) or "libsql://" in str(db_path)):
+    # If running unit test with a temporary sqlite file, use SQLite
+    if db_path is not None and is_test_db(db_path):
         conn = sqlite3.connect(db_path, timeout=30.0, check_same_thread=False)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON;")
@@ -171,6 +182,7 @@ def get_connection(db_path: str = None) -> Any:
             pass
         return conn
 
+    # Always use Turso Cloud database if configured
     if is_turso_configured():
         from .turso_db import connect_turso
         url, token = get_turso_credentials()

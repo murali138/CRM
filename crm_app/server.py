@@ -10,7 +10,7 @@ from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from typing import Dict, Any, Optional
 from datetime import datetime
 
-from .database import get_db_path, reset_database, init_db
+from .database import get_db_path, reset_database, init_db, is_turso_configured
 from .repository import CRMRepository
 
 STATIC_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "static"))
@@ -596,7 +596,7 @@ class CRMRequestHandler(SimpleHTTPRequestHandler):
 
 
 def run_server(host: str = "127.0.0.1", port: int = 8050, db_path: str = None) -> ThreadingHTTPServer:
-    if db_path is None:
+    if db_path is None and not is_turso_configured():
         db_path = get_db_path()
     
     init_db(db_path, seed_if_empty=True)

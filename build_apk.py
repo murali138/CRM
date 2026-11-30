@@ -178,7 +178,7 @@ public class MainActivity extends Activity {
     private ProgressBar progressBar;
     private SharedPreferences prefs;
     private static final String PREF_SERVER_URL = "server_url";
-    private static final String DEFAULT_SERVER_URL = "http://192.168.1.11:8050";
+    private static final String DEFAULT_SERVER_URL = "http://10.44.134.189:8050";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -192,11 +192,9 @@ public class MainActivity extends Activity {
         }
 
         prefs = getSharedPreferences("squarefeet_prefs", Context.MODE_PRIVATE);
-        if (!prefs.contains(PREF_SERVER_URL)) {
-            SharedPreferences legacy = getSharedPreferences("telecall_prefs", Context.MODE_PRIVATE);
-            if (legacy.contains(PREF_SERVER_URL)) {
-                prefs.edit().putString(PREF_SERVER_URL, legacy.getString(PREF_SERVER_URL, DEFAULT_SERVER_URL)).apply();
-            }
+        String currentUrl = prefs.getString(PREF_SERVER_URL, "");
+        if (currentUrl.isEmpty() || currentUrl.contains("192.168.1.11")) {
+            prefs.edit().putString(PREF_SERVER_URL, DEFAULT_SERVER_URL).apply();
         }
 
         FrameLayout rootLayout = new FrameLayout(this);
@@ -355,6 +353,22 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public String getServerUrl() {
+            return prefs.getString(PREF_SERVER_URL, DEFAULT_SERVER_URL);
+        }
+
+        @JavascriptInterface
+        public void setServerUrl(String url) {
+            if (url != null && !url.trim().isEmpty()) {
+                String clean = url.trim();
+                if (!clean.startsWith("http://") && !clean.startsWith("https://")) {
+                    clean = "http://" + clean;
+                }
+                prefs.edit().putString(PREF_SERVER_URL, clean).apply();
+            }
+        }
+
+        @JavascriptInterface
         public void dialNumber(String phoneNumber) {
             Intent intent = new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + phoneNumber));
             mContext.startActivity(intent);
@@ -475,7 +489,7 @@ def build_apk():
     print(f" SUCCESS! SquareFeet CRM Android APK generated successfully!")
     print(f" Output Location   : {OUTPUT_APK}")
     print(f" Web Download URL  : http://localhost:8050/squarefeet-crm.apk")
-    print(f" Mobile Wi-Fi URL  : http://192.168.1.11:8050/squarefeet-crm.apk")
+    print(f" Mobile Wi-Fi URL  : http://10.44.134.189:8050/squarefeet-crm.apk")
     print(f" Legacy Alias URL  : http://localhost:8050/telecall-crm.apk")
     print(f" Package File Size : {apk_size:.1f} KB")
     print("=" * 64)

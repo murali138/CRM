@@ -22,6 +22,17 @@ from crm_app.server import run_server
 
 import signal
 
+def get_local_ip():
+    try:
+        import socket
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("8.8.8.8", 80))
+        ip = s.getsockname()[0]
+        s.close()
+        return ip
+    except Exception:
+        return "10.44.134.189"
+
 def main():
     default_port = int(os.environ.get("PORT", "8050"))
     default_host = os.environ.get("HOST", "0.0.0.0")
@@ -42,12 +53,16 @@ def main():
         init_db(db_path, seed_if_empty=True)
 
     local_url = f"http://localhost:{args.port}"
+    wifi_ip = get_local_ip()
+    wifi_url = f"http://{wifi_ip}:{args.port}"
 
     print("=" * 64)
     print("   [+] SQUAREFEET CRM - REAL ESTATE LEADS & CALLING PORTAL")
     print("=" * 64)
     print(f" * Server Binding     : {args.host}:{args.port}")
     print(f" * Local PC URL       : {local_url}")
+    print(f" * Mobile / Wi-Fi URL : {wifi_url}")
+    print(f" * APK Download URL   : {wifi_url}/squarefeet-crm.apk")
     print(f" * Database location  : {db_path}")
     print(f" * Default Admin      : admin / admin123")
     print(f" * Default Agents     : agent1 / agent123, agent2 / agent123")

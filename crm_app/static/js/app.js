@@ -242,6 +242,26 @@ async function handleLogout() {
 // =============================================================================
 // DATA FETCHING & API HELPERS
 // =============================================================================
+function getApiBaseUrl() {
+  // If served over standard HTTP/HTTPS, use relative endpoints
+  if (window.location.protocol.startsWith("http")) {
+    return "";
+  }
+  // When running locally under file:// in Android APK:
+  let server = localStorage.getItem("squarefeet_server_url") || localStorage.getItem("telecall_server_url");
+  if (!server && window.AndroidApp && typeof window.AndroidApp.getServerUrl === "function") {
+    try {
+      server = window.AndroidApp.getServerUrl();
+    } catch (e) {
+      console.warn("Could not read serverUrl from Android bridge:", e);
+    }
+  }
+  if (!server) {
+    server = "http://10.44.134.189:8050";
+  }
+  return server.replace(/\/+$/, "");
+}
+
 async function fetchApi(url, options = {}) {
   const headers = options.headers || {};
   if (state.token) {
@@ -249,7 +269,21 @@ async function fetchApi(url, options = {}) {
   }
   options.headers = headers;
 
-  const res = await fetch(url, options);
+  const baseUrl = getApiBaseUrl();
+  const fullUrl = url.startsWith("http://") || url.startsWith("https://")
+    ? url
+    : (baseUrl ? `${baseUrl}${url.startsWith("/") ? "" : "/"}${url}` : url);
+
+  let res;
+  try {
+    res = await fetch(fullUrl, options);
+  } catch (netErr) {
+    const targetHost = baseUrl || window.location.origin;
+    throw new Error(
+      `Cannot connect to server at ${targetHost}. Please check your Wi-Fi connection (PC IP: 10.44.134.189:8050) or tap ⚙️ to configure IP.`
+    );
+  }
+
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: "Request failed" }));
     throw new Error(err.error || `HTTP ${res.status}`);
@@ -1055,14 +1089,17 @@ window.handleAndroidBack = function() {
 };
 
 function openServerConfig() {
-  if (window.AndroidApp && typeof window.AndroidApp.openServerSettings === "function") {
-    window.AndroidApp.openServerSettings();
-    return;
-  }
-
   const input = document.getElementById("configServerUrlInput");
   if (input) {
-    input.value = localStorage.getItem("squarefeet_server_url") || localStorage.getItem("telecall_server_url") || window.location.origin;
+    let current = localStorage.getItem("squarefeet_server_url") || localStorage.getItem("telecall_server_url");
+    if (!current && window.AndroidApp && typeof window.AndroidApp.getServerUrl === "function") {
+      try {
+        current = window.AndroidApp.getServerUrl();
+      } catch {
+        // Ignore
+      }
+    }
+    input.value = current || (window.location.protocol.startsWith("http") ? window.location.origin : "http://10.44.134.189:8050");
   }
   openModal("serverConfigModal");
 }
@@ -1079,9 +1116,23 @@ function saveServerUrlConfig() {
   if (!url.startsWith("http://") && !url.startsWith("https://")) {
     url = "http://" + url;
   }
+  url = url.replace(/\/+$/, "");
   localStorage.setItem("squarefeet_server_url", url);
   localStorage.setItem("telecall_server_url", url);
+
+  if (window.AndroidApp && typeof window.AndroidApp.setServerUrl === "function") {
+    try {
+      window.AndroidApp.setServerUrl(url);
+    } catch (e) {
+      console.warn("Could not sync serverUrl to Android:", e);
+    }
+  }
+
   closeModal("serverConfigModal");
-  showToast(`Saved. Connecting to ${url}...`, "info");
-  window.location.href = url;
+  showToast(`Saved server URL: ${url}`, "info");
+
+  // Attempt to redirect or test
+  setTimeout(() => {
+    window.location.href = url;
+  }, 400);
 }

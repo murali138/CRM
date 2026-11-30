@@ -666,21 +666,31 @@ async function handleDeleteLead(leadId, leadName) {
     return;
   }
   const displayName = leadName || `Lead #${leadId}`;
-  if (!confirm(`Are you sure you want to permanently delete "${displayName}"? This action cannot be undone.`)) {
-    return;
-  }
-  try {
-    await fetchApi(`/api/telecalling/leads/${leadId}`, { method: "DELETE" });
-    showToast(`Lead "${displayName}" deleted successfully.`, "success");
-    await refreshAllData();
-  } catch (err) {
-    showToast(`Failed to delete lead: ${err.message}`, "error");
-  }
+  showConfirmDialog({
+    title: "Delete Lead",
+    message: `Are you sure you want to permanently delete "${displayName}"? This action cannot be undone.`,
+    icon: "🗑️",
+    confirmText: "Yes, Delete Lead",
+    isDanger: true,
+    onConfirm: async () => {
+      try {
+        try {
+          await fetchApi(`/api/telecalling/leads/${leadId}`, { method: "DELETE" });
+        } catch {
+          await fetchApi(`/api/telecalling/leads/${leadId}/delete`, { method: "POST" });
+        }
+        showToast(`Lead "${displayName}" deleted successfully.`, "success");
+        await refreshAllData();
+      } catch (err) {
+        showToast(`Failed to delete lead: ${err.message}`, "error");
+      }
+    }
+  });
 }
 
 async function handleDeleteLeadFromModal() {
-  const leadId = document.getElementById("editLeadId").value;
-  const leadName = document.getElementById("editLeadName").value;
+  const leadId = document.getElementById("editLeadId")?.value;
+  const leadName = document.getElementById("editLeadName")?.value;
   if (!leadId) return;
   closeModal("editLeadModal");
   await handleDeleteLead(leadId, leadName);
@@ -870,16 +880,30 @@ function renderAgentsRoster() {
 }
 
 async function handleDeleteAgent(agentId, username) {
-  if (!confirm(`Are you sure you want to remove agent @${username}? Any leads assigned to this agent will become unassigned.`)) {
+  if (state.currentUser?.role !== 'admin') {
+    showToast("Only Admin is permitted to remove agents.", "error");
     return;
   }
-  try {
-    await fetchApi(`/api/agents/${agentId}`, { method: "DELETE" });
-    showToast(`Agent @${username} removed successfully.`, "success");
-    await refreshAllData();
-  } catch (err) {
-    showToast(`Failed to remove agent: ${err.message}`, "error");
-  }
+  showConfirmDialog({
+    title: "Remove Telecaller Agent",
+    message: `Are you sure you want to remove agent @${username}? Any leads assigned to this agent will become unassigned, but all lead records and call records will remain safe.`,
+    icon: "👤",
+    confirmText: "Yes, Remove Agent",
+    isDanger: true,
+    onConfirm: async () => {
+      try {
+        try {
+          await fetchApi(`/api/agents/${agentId}`, { method: "DELETE" });
+        } catch {
+          await fetchApi(`/api/agents/${agentId}/delete`, { method: "POST" });
+        }
+        showToast(`Agent @${username} removed successfully.`, "success");
+        await refreshAllData();
+      } catch (err) {
+        showToast(`Failed to remove agent: ${err.message}`, "error");
+      }
+    }
+  });
 }
 
 async function handleCreateAgent(e) {
@@ -1007,6 +1031,112 @@ function openModal(id) {
 function closeModal(id) {
   const el = document.getElementById(id);
   if (el) el.classList.remove("open");
+}
+
+function showConfirmDialog({ title, message, icon = "⚠️", confirmText = "Confirm Delete", isDanger = true, onConfirm }) {
+  const modal = document.getElementById("confirmActionModal");
+  if (!modal) {
+    if (window.confirm(`${title}\n\n${message}`)) {
+      if (typeof onConfirm === "function") onConfirm();
+    }
+    return;
+  }
+
+  const iconEl = document.getElementById("confirmModalIcon");
+  const titleEl = document.getElementById("confirmModalTitle");
+  const msgEl = document.getElementById("confirmModalMessage");
+  const actionBtn = document.getElementById("confirmModalActionBtn");
+  const cancelBtn = document.getElementById("confirmModalCancelBtn");
+
+  if (iconEl) iconEl.textContent = icon;
+  if (titleEl) titleEl.textContent = title;
+  if (msgEl) msgEl.textContent = message;
+
+  if (actionBtn) {
+    actionBtn.textContent = confirmText;
+    if (isDanger) {
+      actionBtn.style.background = "var(--accent-rose)";
+      actionBtn.style.borderColor = "var(--accent-rose)";
+      actionBtn.style.color = "#ffffff";
+    } else {
+      actionBtn.style.background = "var(--primary-color)";
+      actionBtn.style.borderColor = "var(--primary-color)";
+      actionBtn.style.color = "#ffffff";
+    }
+  }
+
+  const cleanup = () => {
+    modal.classList.remove("open");
+    modal.classList.add("hidden");
+    if (actionBtn) actionBtn.onclick = null;
+    if (cancelBtn) cancelBtn.onclick = null;
+  };
+
+  if (cancelBtn) cancelBtn.onclick = cleanup;
+  if (actionBtn) {
+    actionBtn.onclick = async () => {
+      cleanup();
+      if (typeof onConfirm === "function") {
+        await onConfirm();
+      }
+    };
+  }
+
+  modal.classList.remove("hidden");
+  modal.classList.add("open");
+}
+
+async function handleDeleteAllLeads() {
+  if (state.currentUser?.role !== 'admin') {
+    showToast("Only Admin is permitted to delete all leads.", "error");
+    return;
+  }
+  const count = state.leads ? state.leads.length : 0;
+  if (count === 0) {
+    showToast("There are no leads in the database to delete.", "info");
+    return;
+  }
+  showConfirmDialog({
+    title: "Delete All Leads",
+    message: `Are you sure you want to permanently delete ALL ${count} lead(s)? This will wipe all lead records, calling notes, and follow-up tasks. Telecaller agent accounts and the Admin account will NOT be deleted.`,
+    icon: "⚠️",
+    confirmText: `Yes, Delete All ${count} Leads`,
+    isDanger: true,
+    onConfirm: async () => {
+      try {
+        const res = await fetchApi("/api/telecalling/leads/delete-all", { method: "POST" });
+        showToast(res.message || `Deleted all ${count} leads successfully.`, "success");
+        await refreshAllData();
+      } catch (err) {
+        showToast(`Failed to delete all leads: ${err.message}`, "error");
+      }
+    }
+  });
+}
+
+async function handleResetAllDataAndAgents() {
+  if (state.currentUser?.role !== 'admin') {
+    showToast("Only Admin is permitted to reset CRM data.", "error");
+    return;
+  }
+  const agentCount = state.agents ? state.agents.length : 0;
+  const leadCount = state.leads ? state.leads.length : 0;
+  showConfirmDialog({
+    title: "Reset All Data & Agents",
+    message: `Are you sure you want to completely reset all CRM data? This will permanently delete all ${leadCount} lead(s) and remove all ${agentCount} telecaller agent account(s). Only your Super Administrator account will remain active.`,
+    icon: "🚨",
+    confirmText: "Yes, Reset Everything",
+    isDanger: true,
+    onConfirm: async () => {
+      try {
+        const res = await fetchApi("/api/telecalling/reset-all-data", { method: "POST" });
+        showToast(res.message || "All CRM data and agents deleted successfully.", "success");
+        await refreshAllData();
+      } catch (err) {
+        showToast(`Failed to reset data: ${err.message}`, "error");
+      }
+    }
+  });
 }
 
 function showToast(message, type = "info") {

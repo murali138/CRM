@@ -192,17 +192,43 @@ def seed_data(conn: sqlite3.Connection) -> None:
         VALUES (?, ?, ?, ?)
     """, users)
 
-def reset_database(db_path: str = None) -> None:
-    """Wipe all existing tables and re-seed clean telecalling & CRM data."""
+def reset_database(db_path: str = None, preserve_admin_sessions: bool = True) -> None:
+    """Wipe all existing CRM data tables and re-seed clean telecalling & CRM data.
+    When preserve_admin_sessions is True, keeps the super administrator account and active
+    admin sessions so the admin is not abruptly disconnected.
+    """
     if db_path is None:
         db_path = get_db_path()
     
     with get_db(db_path) as conn:
         cursor = conn.cursor()
         cursor.execute("PRAGMA foreign_keys = OFF;")
-        tables = ["sessions", "users", "activities", "tasks", "deals", "leads", "contacts", "companies"]
+        # Clear all entity and interaction data
+        tables = ["activities", "tasks", "deals", "leads", "contacts", "companies"]
         for table in tables:
-            cursor.execute(f"DROP TABLE IF EXISTS {table};")
+            cursor.execute(f"DELETE FROM {table};")
+        
+        if preserve_admin_sessions:
+            # Delete non-admin sessions and non-admin users (agents)
+            cursor.execute("DELETE FROM sessions WHERE user_id NOT IN (SELECT id FROM users WHERE role = 'admin');")
+            cursor.execute("DELETE FROM users WHERE role != 'admin';")
+            # If no admin exists for some reason, re-seed admin
+            cursor.execute("SELECT COUNT(*) FROM users WHERE role = 'admin'")
+            if cursor.fetchone()[0] == 0:
+                seed_data(conn)
+        else:
+            cursor.execute("DELETE FROM sessions;")
+            cursor.execute("DELETE FROM users;")
+            seed_data(conn)
+
         cursor.execute("PRAGMA foreign_keys = ON;")
-        conn.executescript(SCHEMA_SQL)
-        seed_data(conn)
+
+    # Reset local backup CSV to empty template
+    try:
+        backup_dir = os.path.dirname(db_path)
+        backup_path = os.path.join(backup_dir, "leads_backup.csv")
+        if os.path.exists(backup_path):
+            with open(backup_path, "w", encoding="utf-8-sig") as f:
+                f.write("\ufeffCustomer Name,Mobile Number,Email Address,Property Inquiry,Assigned Telecaller,Call Status,Priority,Lead Source,Follow-up Date Time,Notes\n")
+    except Exception:
+        pass

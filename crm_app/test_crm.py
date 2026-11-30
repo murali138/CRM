@@ -452,6 +452,56 @@ Brand New Person Repeated,+91 93333 44444,repeated@test.com
         self.assertEqual(imp_res["imported"], 1)  # Only Brand New Person imported
         self.assertEqual(imp_res["duplicates"], 2)  # 2 duplicates skipped (1 existing in DB, 1 repeated in file)
 
+    def test_delete_all_leads_and_agents(self):
+        _, admin_auth = self._request("POST", "/api/auth/login", {"username": "admin", "password": "admin123"})
+        admin_token = admin_auth["token"]
+
+        _, agent_auth = self._request("POST", "/api/auth/login", {"username": "testagent", "password": "agent123"})
+        agent_token = agent_auth["token"]
+
+        # 1. Non-admin agent cannot delete all leads -> 403
+        try:
+            self._request("POST", "/api/telecalling/leads/delete-all", token=agent_token)
+            self.fail("Agent should NOT be allowed to delete all leads")
+        except urllib.error.HTTPError as e:
+            self.assertEqual(e.code, 403)
+
+        # 2. Admin creates leads
+        self._request("POST", "/api/telecalling/leads", {"name": "Purge Lead 1", "phone": "9111100001"}, token=admin_token)
+        self._request("POST", "/api/telecalling/leads", {"name": "Purge Lead 2", "phone": "9111100002"}, token=admin_token)
+
+        # 3. Admin deletes all leads
+        status, del_res = self._request("POST", "/api/telecalling/leads/delete-all", token=admin_token)
+        self.assertEqual(status, 200)
+        self.assertTrue(del_res["success"])
+        self.assertEqual(len(self.repo.list_leads()), 0)
+
+        # 4. Create an agent and assigned lead
+        _, new_ag = self._request("POST", "/api/agents", {"username": "agent_to_del", "password": "pwd", "full_name": "Del Agent"}, token=admin_token)
+        new_ag_id = new_ag["agent_id"]
+        _, l_res = self._request("POST", "/api/telecalling/leads", {"name": "Lead With Agent", "phone": "9222200001", "assigned_agent_id": new_ag_id}, token=admin_token)
+        l_id = l_res["id"]
+
+        # 5. Delete agent via POST alias
+        status, ag_del = self._request("POST", f"/api/agents/{new_ag_id}/delete", token=admin_token)
+        self.assertEqual(status, 200)
+        self.assertTrue(ag_del["success"])
+        # Verify lead assigned agent is now None
+        lead = self.repo.get_lead(l_id)
+        self.assertIsNone(lead["assigned_agent_id"])
+
+        # 6. Admin resets all data and agents
+        status, reset_res = self._request("POST", "/api/telecalling/reset-all-data", token=admin_token)
+        self.assertEqual(status, 200)
+        self.assertTrue(reset_res["success"])
+        self.assertEqual(len(self.repo.list_leads()), 0)
+
+        # 7. Admin token is STILL valid and authenticated!
+        status, me_res = self._request("GET", "/api/auth/me", token=admin_token)
+        self.assertEqual(status, 200)
+        self.assertTrue(me_res["authenticated"])
+        self.assertEqual(me_res["user"]["username"], "admin")
+
 
 if __name__ == "__main__":
     unittest.main()

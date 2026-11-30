@@ -114,16 +114,23 @@ class CRMRepository:
 
     def delete_agent(self, agent_id: int) -> bool:
         """Delete an agent login account. Unassigns any leads assigned to this agent and removes user sessions."""
+        try:
+            aid = int(agent_id)
+        except (ValueError, TypeError):
+            return False
         with get_db(self.db_path) as conn:
             cursor = conn.cursor()
-            cursor.execute("SELECT role FROM users WHERE id = ?", (agent_id,))
+            cursor.execute("SELECT role FROM users WHERE id = ?", (aid,))
             row = cursor.fetchone()
             if not row or row["role"] != "agent":
                 return False
-            cursor.execute("UPDATE leads SET assigned_agent_id = NULL WHERE assigned_agent_id = ?", (agent_id,))
-            cursor.execute("DELETE FROM sessions WHERE user_id = ?", (agent_id,))
-            cursor.execute("DELETE FROM users WHERE id = ?", (agent_id,))
-            return cursor.rowcount > 0
+            cursor.execute("UPDATE leads SET assigned_agent_id = NULL WHERE assigned_agent_id = ?", (aid,))
+            cursor.execute("DELETE FROM sessions WHERE user_id = ?", (aid,))
+            cursor.execute("DELETE FROM users WHERE id = ?", (aid,))
+            ok = cursor.rowcount > 0
+        if ok:
+            self.save_local_backup()
+        return ok
 
     # ==========================================
     # TELECALLING LEADS (ONE-TAP CALLING & STATUS)
@@ -435,16 +442,62 @@ class CRMRepository:
         return ok
 
     def delete_lead(self, lead_id: int) -> bool:
-        """Delete a lead permanently and clean up any associated activity logs or tasks."""
+        """Delete a single lead permanently and clean up any associated activity logs or tasks."""
+        try:
+            lid = int(lead_id)
+        except (ValueError, TypeError):
+            return False
         with get_db(self.db_path) as conn:
             cursor = conn.cursor()
-            cursor.execute("DELETE FROM activities WHERE entity_type = 'lead' AND entity_id = ?", (lead_id,))
-            cursor.execute("DELETE FROM tasks WHERE entity_type = 'lead' AND entity_id = ?", (lead_id,))
-            cursor.execute("DELETE FROM leads WHERE id = ?", (lead_id,))
+            cursor.execute("DELETE FROM activities WHERE entity_type = 'lead' AND entity_id = ?", (lid,))
+            cursor.execute("DELETE FROM tasks WHERE entity_type = 'lead' AND entity_id = ?", (lid,))
+            cursor.execute("DELETE FROM leads WHERE id = ?", (lid,))
             ok = cursor.rowcount > 0
         if ok:
             self.save_local_backup()
         return ok
+
+    def delete_all_leads(self) -> int:
+        """Permanently delete ALL leads, associated activity logs, and follow-up tasks.
+        Updates the local backup file to reflect zero leads.
+        """
+        with get_db(self.db_path) as conn:
+            cursor = conn.cursor()
+            cursor.execute("DELETE FROM activities WHERE entity_type = 'lead'")
+            cursor.execute("DELETE FROM tasks WHERE entity_type = 'lead'")
+            cursor.execute("DELETE FROM leads")
+            deleted_count = cursor.rowcount
+        self.save_local_backup()
+        return deleted_count
+
+    def delete_all_data_and_agents(self, preserve_admin_id: Optional[int] = None) -> Dict[str, int]:
+        """Permanently wipe ALL CRM leads, call activities, tasks, deals, contacts, companies,
+        and remove all telecaller agent accounts.
+        Preserves the super administrator account and active admin sessions.
+        """
+        counts = {}
+        with get_db(self.db_path) as conn:
+            cursor = conn.cursor()
+            cursor.execute("DELETE FROM activities")
+            counts["activities"] = cursor.rowcount
+            cursor.execute("DELETE FROM tasks")
+            counts["tasks"] = cursor.rowcount
+            cursor.execute("DELETE FROM deals")
+            counts["deals"] = cursor.rowcount
+            cursor.execute("DELETE FROM contacts")
+            counts["contacts"] = cursor.rowcount
+            cursor.execute("DELETE FROM companies")
+            counts["companies"] = cursor.rowcount
+            cursor.execute("DELETE FROM leads")
+            counts["leads"] = cursor.rowcount
+            # Invalidate agent login sessions
+            cursor.execute("DELETE FROM sessions WHERE user_id NOT IN (SELECT id FROM users WHERE role = 'admin')")
+            # Delete all telecalling agent accounts
+            cursor.execute("DELETE FROM users WHERE role != 'admin'")
+            counts["agents"] = cursor.rowcount
+
+        self.save_local_backup()
+        return counts
 
     def convert_lead(self, lead_id: int, deal_title: str = None, deal_stage: str = "Discovery") -> Dict[str, Any]:
         """Convert a lead into an active Contact and an initial Deal."""

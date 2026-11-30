@@ -372,12 +372,41 @@ class CRMRequestHandler(SimpleHTTPRequestHandler):
                 result = self.repo.convert_lead(lid, deal_title=deal_title, deal_stage=deal_stage)
                 return self._send_json(200, {"success": True, "data": result})
 
-            # RESET DATABASE (Admin only)
-            if path == "/api/database/reset":
+            # RESET DATABASE / DELETE ALL DATA AND AGENTS (Admin only)
+            if path in ("/api/database/reset", "/api/telecalling/reset-all-data", "/api/telecalling/reset-all", "/api/data/reset-all"):
                 if not current_user or current_user.get("role") != "admin":
                     return self._send_error_json(403, "Administrator access required")
-                reset_database(self.repo.db_path)
-                return self._send_json(200, {"success": True, "message": "Database reset to clean state."})
+                counts = self.repo.delete_all_data_and_agents(preserve_admin_id=current_user.get("id"))
+                return self._send_json(200, {"success": True, "message": "All CRM data and agents deleted successfully.", "details": counts})
+
+            # DELETE ALL LEADS (Admin only)
+            if path in ("/api/telecalling/leads/delete-all", "/api/telecalling/delete-all", "/api/leads/delete-all"):
+                if not current_user or current_user.get("role") != "admin":
+                    return self._send_error_json(403, "Administrator access required to delete all leads")
+                count = self.repo.delete_all_leads()
+                return self._send_json(200, {"success": True, "message": f"Successfully deleted {count} lead(s).", "count": count})
+
+            # AGENTS: Delete Agent via POST (Admin only)
+            if (path.startswith("/api/agents/") and path.endswith("/delete")) or (path == "/api/agents/delete"):
+                if not current_user or current_user.get("role") != "admin":
+                    return self._send_error_json(403, "Administrator access required to delete agents")
+                parts = [p for p in path.split("/") if p]
+                aid = int(body.get("id")) if path == "/api/agents/delete" else int(parts[parts.index("agents") + 1])
+                ok = self.repo.delete_agent(aid)
+                if ok:
+                    return self._send_json(200, {"success": True, "message": "Agent deleted successfully"})
+                return self._send_error_json(404, "Agent not found or cannot be deleted")
+
+            # LEADS: Delete Lead via POST (Admin only)
+            if (path.startswith("/api/telecalling/leads/") or path.startswith("/api/leads/")) and path.endswith("/delete"):
+                if not current_user or current_user.get("role") != "admin":
+                    return self._send_error_json(403, "Administrator access required to delete leads")
+                parts = [p for p in path.split("/") if p]
+                lid = int(parts[parts.index("leads") + 1])
+                ok = self.repo.delete_lead(lid)
+                if ok:
+                    return self._send_json(200, {"success": True, "message": "Lead deleted successfully"})
+                return self._send_error_json(404, "Lead not found")
 
             # COMPANIES
             if path == "/api/companies":
@@ -500,21 +529,40 @@ class CRMRequestHandler(SimpleHTTPRequestHandler):
         path = parsed.path
 
         try:
+            # DELETE ALL DATA AND AGENTS (Admin only)
+            if path in ("/api/telecalling/data", "/api/data", "/api/database/reset", "/api/data/reset-all"):
+                current_user = self._get_current_user()
+                if not current_user or current_user.get("role") != "admin":
+                    return self._send_error_json(403, "Admin authorization required to reset CRM data")
+                counts = self.repo.delete_all_data_and_agents(preserve_admin_id=current_user.get("id"))
+                return self._send_json(200, {"success": True, "message": "All CRM data and agents deleted successfully.", "details": counts})
+
+            # DELETE ALL LEADS (Admin only)
+            if path in ("/api/telecalling/leads", "/api/leads", "/api/telecalling/leads/all", "/api/leads/all"):
+                current_user = self._get_current_user()
+                if not current_user or current_user.get("role") != "admin":
+                    return self._send_error_json(403, "Admin authorization required to delete all leads")
+                count = self.repo.delete_all_leads()
+                return self._send_json(200, {"success": True, "message": f"Successfully deleted {count} lead(s).", "count": count})
+
+            # DELETE AGENT (Admin only)
             if path.startswith("/api/agents/"):
                 current_user = self._get_current_user()
                 if not current_user or current_user.get("role") != "admin":
                     return self._send_error_json(403, "Admin authorization required to delete agents")
-                aid = int(path.split("/")[-1])
+                parts = [p for p in path.split("/") if p]
+                aid = int(parts[-1])
                 ok = self.repo.delete_agent(aid)
                 if ok:
                     return self._send_json(200, {"success": True, "message": "Agent deleted successfully"})
                 return self._send_error_json(404, "Agent not found or cannot be deleted")
 
+            # DELETE SINGLE LEAD (Admin only)
             if path.startswith("/api/telecalling/leads/") or path.startswith("/api/leads/"):
                 current_user = self._get_current_user()
                 if not current_user or current_user.get("role") != "admin":
                     return self._send_error_json(403, "Admin authorization required to delete leads")
-                parts = path.split("/")
+                parts = [p for p in path.split("/") if p]
                 lid = int(parts[-1])
                 ok = self.repo.delete_lead(lid)
                 if ok:

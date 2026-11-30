@@ -8,6 +8,7 @@ import json
 import urllib.parse
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from typing import Dict, Any, Optional
+from datetime import datetime
 
 from .database import get_db_path, reset_database, init_db
 from .repository import CRMRepository
@@ -155,7 +156,20 @@ class CRMRequestHandler(SimpleHTTPRequestHandler):
                 data = self.repo.get_dashboard_stats()
                 return self._send_json(200, data)
 
-            # EXPORTS
+            # EXPORTS & TEMPLATES
+            if path in ("/api/telecalling/export", "/api/export/leads"):
+                if not current_user or current_user.get("role") != "admin":
+                    return self._send_error_json(403, "Administrator access required to export leads")
+                csv_text = self.repo.export_csv("leads")
+                filename = f"squarefeet_leads_{datetime.now().strftime('%Y%m%d_%H%M')}.csv"
+                return self._send_csv(filename, csv_text)
+
+            if path in ("/api/telecalling/template", "/api/export/template"):
+                if not current_user or current_user.get("role") != "admin":
+                    return self._send_error_json(403, "Administrator access required to download template")
+                template_text = self.repo.get_sample_csv_template()
+                return self._send_csv("squarefeet_leads_import_template.csv", template_text)
+
             if path.startswith("/api/export/"):
                 entity = path.replace("/api/export/", "").strip()
                 csv_text = self.repo.export_csv(entity)
@@ -312,6 +326,20 @@ class CRMRequestHandler(SimpleHTTPRequestHandler):
                     return self._send_error_json(400, "Lead name is required")
                 new_id = self.repo.create_lead(body)
                 return self._send_json(201, {"id": new_id, "success": True})
+
+            # IMPORT LEADS FROM EXCEL / CSV (Admin Only)
+            if path in ("/api/telecalling/import", "/api/leads/import"):
+                if not current_user or current_user.get("role") != "admin":
+                    return self._send_error_json(403, "Administrator access required to import leads")
+                csv_content = body.get("csv_content", "")
+                default_agent_id = body.get("default_agent_id")
+                if default_agent_id:
+                    try:
+                        default_agent_id = int(default_agent_id)
+                    except (ValueError, TypeError):
+                        default_agent_id = None
+                res = self.repo.import_leads_csv(csv_content, default_agent_id=default_agent_id)
+                return self._send_json(200, res)
 
             # CONVERT LEAD
             if path.startswith("/api/leads/") and path.endswith("/convert"):

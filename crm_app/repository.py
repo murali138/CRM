@@ -995,17 +995,37 @@ class CRMRepository:
             }
 
     # ==========================================
-    # CSV EXPORTS
+    # CSV EXPORTS & EXCEL IMPORT
     # ==========================================
-    def export_csv(self, entity: str) -> str:
+    def export_csv(self, entity: str = "leads") -> str:
         output = io.StringIO()
+        output.write("\ufeff")  # UTF-8 BOM for Microsoft Excel compatibility
         writer = csv.writer(output)
 
         if entity == "leads":
             records = self.list_leads()
-            writer.writerow(["ID", "Name", "Mobile No", "Email", "Company", "Assigned Agent", "Status", "Follow-up Schedule", "Calls Made", "Notes", "Created At"])
+            writer.writerow([
+                "Lead ID", "Customer Name", "Mobile Number", "Email Address", "Property / Inquiry",
+                "Assigned Telecaller", "Call Status", "Follow-up Date & Time", "Priority",
+                "Lead Source", "Calls Made", "Last Called At", "Call Notes & Remarks", "Created At"
+            ])
             for r in records:
-                writer.writerow([r["id"], r["name"], r["phone"], r["email"], r["company"], r.get("assigned_agent_name", "Unassigned"), r["status"], r["followup_datetime"], r["call_count"], r["notes"], r["created_at"]])
+                writer.writerow([
+                    r["id"],
+                    r["name"],
+                    r["phone"],
+                    r["email"],
+                    r["company"],
+                    r.get("assigned_agent_name", "Unassigned"),
+                    r["status"],
+                    r["followup_datetime"] or "",
+                    r.get("priority") or "Medium",
+                    r.get("source") or "Direct",
+                    r["call_count"],
+                    r["last_called_at"] or "",
+                    r["notes"] or "",
+                    r["created_at"]
+                ])
         elif entity == "contacts":
             records = self.list_contacts()
             writer.writerow(["ID", "First Name", "Last Name", "Company", "Email", "Phone", "Title", "Status", "Notes", "Created At"])
@@ -1025,3 +1045,160 @@ class CRMRepository:
             raise ValueError(f"Unknown entity for CSV export: {entity}")
 
         return output.getvalue()
+
+    def get_sample_csv_template(self) -> str:
+        """Generate a ready-to-use CSV template for bulk importing leads into SquareFeet CRM."""
+        output = io.StringIO()
+        output.write("\ufeff")  # UTF-8 BOM for Microsoft Excel compatibility
+        writer = csv.writer(output)
+        writer.writerow([
+            "Customer Name", "Mobile Number", "Email Address", "Property Inquiry",
+            "Assigned Telecaller", "Call Status", "Priority", "Lead Source",
+            "Follow-up Date Time", "Notes"
+        ])
+        writer.writerow([
+            "Ramesh Kumar", "+91 98765 43210", "ramesh@example.com", "3BHK High-Rise Apartment",
+            "agent1", "New", "High", "Website",
+            "2026-12-05 14:00", "Inquired about 1650 sq.ft 3BHK flat on Outer Ring Road."
+        ])
+        writer.writerow([
+            "Ananya Roy", "+91 98111 22334", "ananya@example.com", "2400 sq.ft Villa Plot",
+            "agent2", "Connected", "High", "Referral",
+            "2026-12-06 11:30", "Customer interested in east-facing corner plot."
+        ])
+        writer.writerow([
+            "Vikram Malhotra", "+91 99222 33445", "vikram@example.com", "Commercial IT Office",
+            "", "New", "Medium", "Property Expo",
+            "", "Looking for 4500 sq.ft commercial space with parking."
+        ])
+        return output.getvalue()
+
+    def import_leads_csv(self, csv_content: str, default_agent_id: int = None) -> Dict[str, Any]:
+        """Import leads from CSV/Excel text with header auto-matching and agent auto-assignment."""
+        if not csv_content or not csv_content.strip():
+            return {"success": False, "imported": 0, "skipped": 0, "errors": ["Uploaded file is empty."]}
+
+        # Strip UTF-8 BOM if present
+        if csv_content.startswith("\ufeff"):
+            csv_content = csv_content[1:]
+
+        # Map agent usernames and full names for assignment matching
+        agents = self.list_agents()
+        agent_map = {}
+        for a in agents:
+            if a.get("username"):
+                agent_map[a["username"].lower()] = a["id"]
+            if a.get("full_name"):
+                agent_map[a["full_name"].lower()] = a["id"]
+
+        reader = csv.reader(io.StringIO(csv_content))
+        try:
+            rows = list(reader)
+        except Exception as e:
+            return {"success": False, "imported": 0, "skipped": 0, "errors": [f"CSV parse error: {str(e)}"]}
+
+        if not rows:
+            return {"success": False, "imported": 0, "skipped": 0, "errors": ["No rows found in CSV."]}
+
+        headers = [h.strip().lower() for h in rows[0]]
+
+        def find_col(*aliases):
+            for i, h in enumerate(headers):
+                for alias in aliases:
+                    if alias in h:
+                        return i
+            return -1
+
+        idx_name = find_col("customer name", "name", "client", "buyer")
+        idx_phone = find_col("mobile", "phone", "contact", "cell")
+        idx_email = find_col("email", "mail")
+        idx_property = find_col("property", "project", "inquiry", "company", "requirement", "unit")
+        idx_agent = find_col("agent", "telecaller", "assigned", "executive")
+        idx_status = find_col("status", "stage")
+        idx_priority = find_col("priority")
+        idx_source = find_col("source", "channel")
+        idx_followup = find_col("followup", "follow-up", "callback", "schedule")
+        idx_notes = find_col("note", "comment", "remark", "discussion")
+
+        imported_count = 0
+        skipped_count = 0
+        errors = []
+
+        with get_db(self.db_path) as conn:
+            for row_num, row in enumerate(rows[1:], start=2):
+                if not any(cell.strip() for cell in row):
+                    continue  # Skip blank row
+
+                def get_val(idx):
+                    return row[idx].strip() if 0 <= idx < len(row) else ""
+
+                name = get_val(idx_name)
+                phone = get_val(idx_phone)
+                email = get_val(idx_email)
+                property_inquiry = get_val(idx_property)
+                agent_raw = get_val(idx_agent)
+                status_raw = get_val(idx_status) or "New"
+                priority_raw = get_val(idx_priority) or "Medium"
+                source = get_val(idx_source) or "Excel Import"
+                followup = get_val(idx_followup)
+                notes = get_val(idx_notes)
+
+                if not name and not phone:
+                    skipped_count += 1
+                    errors.append(f"Row {row_num}: Skipped (both name and phone are empty)")
+                    continue
+
+                if not name:
+                    name = f"Inquiry {phone}"
+
+                # Normalize status
+                s_lower = status_raw.lower()
+                if "interest" in s_lower and "not" not in s_lower:
+                    status = "Interested"
+                elif "not" in s_lower or "drop" in s_lower or "reject" in s_lower:
+                    status = "Not Interested"
+                elif "connect" in s_lower or "call" in s_lower or "talk" in s_lower:
+                    status = "Connected"
+                else:
+                    status = "New"
+
+                # Normalize priority
+                p_cap = priority_raw.capitalize()
+                if p_cap not in ("High", "Medium", "Low"):
+                    p_cap = "Medium"
+
+                # Match or auto-assign agent
+                assigned_agent_id = None
+                if agent_raw:
+                    assigned_agent_id = agent_map.get(agent_raw.lower())
+                if not assigned_agent_id:
+                    assigned_agent_id = default_agent_id
+                if not assigned_agent_id:
+                    assigned_agent_id = self.get_next_auto_assigned_agent_id(conn=conn)
+
+                try:
+                    cursor = conn.cursor()
+                    cursor.execute("""
+                        INSERT INTO leads (
+                            name, phone, email, company, assigned_agent_id,
+                            status, followup_datetime, notes, call_count, last_called_at,
+                            source, priority, value, score
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """, (
+                        name, phone, email, property_inquiry, assigned_agent_id,
+                        status, followup, notes, 0, None,
+                        source, p_cap, 0.0, 50
+                    ))
+                    lid = cursor.lastrowid
+                    self.log_activity("lead", lid, "note", f"Lead imported from Excel/CSV: {name} ({phone})", conn=conn)
+                    imported_count += 1
+                except Exception as e:
+                    skipped_count += 1
+                    errors.append(f"Row {row_num}: {str(e)}")
+
+        return {
+            "success": True,
+            "imported": imported_count,
+            "skipped": skipped_count,
+            "errors": errors[:10]
+        }

@@ -215,6 +215,18 @@
         <!-- VIEW: TELECALLING QUEUE (PRIMARY CALLING WORKSPACE) -->
         <!-- ============================================================== -->
         <section id="viewTelecalling" class="view-panel active">
+
+          <!-- ADMIN ONLY: EXCEL IMPORT & EXPORT BAR -->
+          <div class="admin-data-actions admin-only" style="display: flex; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; justify-content: flex-end;">
+            <button type="button" class="btn btn-outline" onclick="openImportModal()" style="display: inline-flex; align-items: center; gap: 6px; font-weight: 600; font-size: 0.85rem; padding: 7px 14px; border-radius: var(--radius-md);">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+              <span>📥 Import Excel / CSV</span>
+            </button>
+            <button type="button" class="btn btn-primary" onclick="exportLeadsToExcel()" style="display: inline-flex; align-items: center; gap: 6px; font-weight: 600; font-size: 0.85rem; padding: 7px 14px; border-radius: var(--radius-md);">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
+              <span>📤 Export to Excel</span>
+            </button>
+          </div>
           
           <!-- ADMIN ONLY: FAST LEAD ENTRY BAR (COLLAPSIBLE ON MOBILE) -->
           <div class="admin-lead-entry-card admin-only collapsed" id="adminLeadEntryBox">
@@ -651,6 +663,53 @@
           <button type="submit" class="btn btn-primary">Save Lead Details</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- MODAL: IMPORT LEADS FROM EXCEL / CSV (ADMIN ONLY) -->
+  <div class="modal-overlay" id="importLeadsModal">
+    <div class="modal-card" style="max-width: 520px;">
+      <div class="modal-drag-handle"></div>
+      <div class="modal-header">
+        <h3>📥 Import Leads from Excel / CSV</h3>
+        <button class="modal-close" onclick="closeModal('importLeadsModal')">&times;</button>
+      </div>
+      <div style="padding: 10px 0;">
+        <p class="text-muted" style="font-size: 0.85rem; margin-bottom: 14px; line-height: 1.5;">
+          Upload a <strong>.csv</strong> or Excel file. The system will auto-detect columns: <em>Name, Mobile Number, Email, Property Inquiry, Priority, Notes, Assigned Telecaller</em>.
+        </p>
+
+        <div style="background: rgba(99, 102, 241, 0.08); border: 1px dashed rgba(99, 102, 241, 0.4); border-radius: var(--radius-md); padding: 18px; text-align: center; margin-bottom: 16px;">
+          <input type="file" id="leadImportFileInput" accept=".csv,.txt" onchange="handleImportFileSelect(event)" style="display: none;">
+          <button type="button" class="btn btn-outline" onclick="document.getElementById('leadImportFileInput').click()" style="margin-bottom: 8px;">
+            📄 Choose CSV / Excel File
+          </button>
+          <div id="importFileStatus" style="font-size: 0.82rem; color: var(--text-muted);">
+            No file chosen yet
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label>Default Telecaller Assignment (Optional)</label>
+          <select id="importDefaultAgentSelect" class="form-control">
+            <option value="">⚡ Auto Assign Unspecified Leads to Least-Busy Agent</option>
+          </select>
+        </div>
+
+        <div id="importPreviewBox" class="hidden" style="margin-bottom: 14px; padding: 10px; background: var(--bg-card); border-radius: var(--radius-sm); border: 1px solid var(--border-color); font-size: 0.8rem;">
+          <span id="importPreviewCount" style="font-weight: 700; color: #10b981;">0 rows ready to import</span>
+        </div>
+
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 18px; flex-wrap: wrap; gap: 8px;">
+          <button type="button" class="btn btn-outline btn-sm" onclick="downloadSampleTemplate()" style="font-size: 0.8rem;">
+            ⬇️ Download Sample Excel Template
+          </button>
+          <div style="display: flex; gap: 8px;">
+            <button type="button" class="btn btn-outline" onclick="closeModal('importLeadsModal')">Cancel</button>
+            <button type="button" class="btn btn-primary" id="btnSubmitImport" onclick="submitImportLeads()" disabled>Import Leads</button>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 

@@ -1110,3 +1110,162 @@ function saveServerUrlConfig() {
     window.location.href = url;
   }, 400);
 }
+
+// =============================================================================
+// EXCEL / CSV IMPORT & EXPORT (ADMIN ONLY)
+// =============================================================================
+let importedCsvText = "";
+
+async function exportLeadsToExcel() {
+  try {
+    showToast("Generating Excel / CSV export...", "info");
+    const baseUrl = getApiBaseUrl();
+    const url = baseUrl ? `${baseUrl}/api/telecalling/export` : "/api/telecalling/export";
+    const res = await fetch(url, {
+      headers: {
+        "Authorization": `Bearer ${state.token}`
+      }
+    });
+
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: "Export failed" }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+
+    const blob = await res.blob();
+    const downloadUrl = window.URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = downloadUrl;
+    const now = new Date();
+    const dateStr = now.toISOString().slice(0, 10);
+    a.download = `squarefeet_leads_${dateStr}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.URL.revokeObjectURL(downloadUrl);
+    showToast("Excel / CSV leads exported successfully!", "success");
+  } catch (err) {
+    showToast(`Export failed: ${err.message}`, "error");
+  }
+}
+
+async function downloadSampleTemplate() {
+  try {
+    const baseUrl = getApiBaseUrl();
+    const url = baseUrl ? `${baseUrl}/api/telecalling/template` : "/api/telecalling/template";
+    const res = await fetch(url, {
+      headers: {
+        "Authorization": `Bearer ${state.token}`
+      }
+    });
+    if (!res.ok) throw new Error("Could not download template");
+    const blob = await res.blob();
+    const downloadUrl = window.URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = downloadUrl;
+    a.download = "squarefeet_leads_import_template.csv";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.URL.revokeObjectURL(downloadUrl);
+  } catch (err) {
+    showToast(`Template download failed: ${err.message}`, "error");
+  }
+}
+
+function openImportModal() {
+  importedCsvText = "";
+  const fileInput = document.getElementById("leadImportFileInput");
+  if (fileInput) fileInput.value = "";
+  const statusEl = document.getElementById("importFileStatus");
+  if (statusEl) statusEl.textContent = "No file chosen yet";
+  const previewBox = document.getElementById("importPreviewBox");
+  if (previewBox) previewBox.classList.add("hidden");
+  const submitBtn = document.getElementById("btnSubmitImport");
+  if (submitBtn) submitBtn.disabled = true;
+
+  // Populate default agent select
+  const agentSelect = document.getElementById("importDefaultAgentSelect");
+  if (agentSelect) {
+    agentSelect.innerHTML = '<option value="">⚡ Auto Assign Unspecified Leads to Least-Busy Agent</option>';
+    state.agents.forEach(a => {
+      const opt = document.createElement("option");
+      opt.value = a.id;
+      opt.textContent = `${a.full_name} (${a.username})`;
+      agentSelect.appendChild(opt);
+    });
+  }
+
+  openModal("importLeadsModal");
+}
+
+function handleImportFileSelect(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+
+  const statusEl = document.getElementById("importFileStatus");
+  if (statusEl) {
+    statusEl.textContent = `Selected: ${file.name} (${(file.size / 1024).toFixed(1)} KB)`;
+  }
+
+  const reader = new FileReader();
+  reader.onload = function(evt) {
+    importedCsvText = evt.target.result;
+    const lines = importedCsvText.split(/\r?\n/).filter(l => l.trim().length > 0);
+    const rowCount = Math.max(0, lines.length - 1);
+    const previewBox = document.getElementById("importPreviewBox");
+    const previewCount = document.getElementById("importPreviewCount");
+    const submitBtn = document.getElementById("btnSubmitImport");
+
+    if (rowCount > 0) {
+      if (previewCount) previewCount.textContent = `✓ ${rowCount} lead row(s) ready to import`;
+      if (previewBox) previewBox.classList.remove("hidden");
+      if (submitBtn) submitBtn.disabled = false;
+    } else {
+      if (previewCount) previewCount.textContent = "⚠ No data rows found in selected file.";
+      if (previewBox) previewBox.classList.remove("hidden");
+      if (submitBtn) submitBtn.disabled = true;
+    }
+  };
+  reader.readAsText(file);
+}
+
+async function submitImportLeads() {
+  if (!importedCsvText) {
+    showToast("Please choose a CSV or Excel file first.", "warning");
+    return;
+  }
+
+  const defaultAgentId = document.getElementById("importDefaultAgentSelect")?.value || "";
+  const btn = document.getElementById("btnSubmitImport");
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Importing...";
+  }
+
+  try {
+    const res = await fetchApi("/api/telecalling/import", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        csv_content: importedCsvText,
+        default_agent_id: defaultAgentId
+      })
+    });
+
+    if (res.success) {
+      showToast(`Successfully imported ${res.imported} leads!`, "success");
+      closeModal("importLeadsModal");
+      await refreshAllData();
+    } else {
+      showToast(`Import failed: ${res.errors?.[0] || "Unknown error"}`, "error");
+    }
+  } catch (err) {
+    showToast(`Import failed: ${err.message}`, "error");
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "Import Leads";
+    }
+  }
+}

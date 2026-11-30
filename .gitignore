@@ -2,6 +2,8 @@
 *.py[cod]
 *$py.class
 *.db-journal
+*.db-wal
+*.db-shm
 apk_build/
 classes.jar
 sources.txt

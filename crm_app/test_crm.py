@@ -265,6 +265,53 @@ class TestTelecallRestApi(unittest.TestCase):
         re_updated = self.repo.get_lead(lid)
         self.assertEqual(re_updated["name"], "Second Update Via Base Route")
 
+    def test_api_import_and_export(self):
+        _, admin_auth = self._request("POST", "/api/auth/login", {"username": "admin", "password": "admin123"})
+        admin_token = admin_auth["token"]
+
+        _, agent_auth = self._request("POST", "/api/auth/login", {"username": "agent1", "password": "agent123"})
+        agent_token = agent_auth["token"]
+
+        # 1. Agent forbidden from exporting (403)
+        try:
+            self._request("GET", "/api/telecalling/export", token=agent_token)
+            self.fail("Agent should NOT be allowed to export leads")
+        except urllib.error.HTTPError as e:
+            self.assertEqual(e.code, 403)
+
+        # 2. Admin can export leads
+        url = f"{self.base_url}/api/telecalling/export"
+        req = urllib.request.Request(url, headers={"Authorization": f"Bearer {admin_token}"})
+        with urllib.request.urlopen(req) as resp:
+            self.assertEqual(resp.status, 200)
+            self.assertIn("text/csv", resp.headers.get("Content-Type"))
+            content = resp.read().decode("utf-8")
+            self.assertIn("Customer Name", content)
+
+        # 3. Admin can download sample template
+        url = f"{self.base_url}/api/telecalling/template"
+        req = urllib.request.Request(url, headers={"Authorization": f"Bearer {admin_token}"})
+        with urllib.request.urlopen(req) as resp:
+            self.assertEqual(resp.status, 200)
+            content = resp.read().decode("utf-8")
+            self.assertIn("Property Inquiry", content)
+
+        # 4. Agent forbidden from importing (403)
+        try:
+            self._request("POST", "/api/telecalling/import", {"csv_content": "Name,Phone\nTest,999"}, token=agent_token)
+            self.fail("Agent should NOT be allowed to import leads")
+        except urllib.error.HTTPError as e:
+            self.assertEqual(e.code, 403)
+
+        # 5. Admin imports leads via CSV
+        sample_csv = "Customer Name,Mobile Number,Email Address,Property Inquiry,Priority,Call Status\nKishore Reddy,+91 94444 33333,kishore@example.com,Villa Plot,High,New\nDeepa Menon,+91 92222 11111,deepa@example.com,2BHK Flat,Medium,Connected"
+        status, import_res = self._request("POST", "/api/telecalling/import", {
+            "csv_content": sample_csv
+        }, token=admin_token)
+        self.assertEqual(status, 200)
+        self.assertTrue(import_res["success"])
+        self.assertEqual(import_res["imported"], 2)
+
 
 if __name__ == "__main__":
     unittest.main()

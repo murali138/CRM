@@ -4,36 +4,53 @@ This guide provides simple, step-by-step instructions to deploy **SquareFeet CRM
 
 ---
 
-## 🚀 Option 1: Deploy on Render.com (Recommended — 100% Free & Easiest)
+## 🚀 Option 1: Render.com (Active Primary Server — 100% Free)
 
-Render offers a **Free Web Service** tier with free automatic SSL certificates (`https://...`), continuous deployment from GitHub, and zero server maintenance.
+Live URL: `https://squarefeet-crm.onrender.com`
 
-### Steps:
-1. **Push your code to GitHub**:
-   ```bash
-   git init
-   git add .
-   git commit -m "Initial commit for production"
-   git branch -M main
-   git remote add origin https://github.com/<your-username>/squarefeet-crm.git
-   git push -u origin main
-   ```
-
-2. **Deploy on Render**:
-   - Go to [https://render.com](https://render.com) and sign up (Free).
-   - In your Render Dashboard, click **New +** -> **Blueprint**.
-   - Connect your GitHub repository.
-   - Render will automatically detect [`render.yaml`](render.yaml) and configure:
-     - **Runtime**: Python 3.11
-     - **Plan**: Free
-     - **Start Command**: `python -u crm_app/app.py --no-browser`
-     - **Health Check**: `/api/health`
-   - Click **Apply**.
-   - In 2 minutes, your CRM is live at: `https://squarefeet-crm.onrender.com` (or your chosen name)!
+- Auto-deploys from GitHub `https://github.com/murali138/CRM.git` branch `main`.
+- Automatic SSL HTTPS certificate.
+- Configured via [`render.yaml`](render.yaml).
 
 ---
 
-## 🪂 Option 2: Deploy on Fly.io (Free with Persistent Volume)
+## ⚡ Option 2: Koyeb Cloud (Recommended Free Backup Server — Zero Cold Starts)
+
+Koyeb offers a **100% Free Eco Tier** that runs 24/7 without the spin-down delays of other free tiers:
+
+### Quick 2-Minute Setup:
+1. Go to [https://app.koyeb.com](https://app.koyeb.com) and sign up with your GitHub account.
+2. Click **Create App**.
+3. Choose **GitHub** as the deployment source.
+4. Select your repository: `murali138/CRM`.
+5. Koyeb automatically reads [`Dockerfile`](Dockerfile) or [`koyeb.yaml`](koyeb.yaml):
+   - **Port**: `8050`
+   - **Health Check**: `/api/health`
+6. Click **Deploy**.
+7. In 90 seconds, your backup CRM is live at: `https://<your-app-name>.koyeb.app`!
+8. Any `git push origin main` will automatically re-deploy both Render and Koyeb simultaneously.
+
+---
+
+## 🤗 Option 3: Hugging Face Spaces (100% Free Docker Container — No Credit Card Needed)
+
+Hugging Face Spaces provides **2 vCPU, 16 GB RAM, and 50 GB storage** 100% free with no credit card required:
+
+### Quick 1-Minute Setup:
+1. Go to [https://huggingface.co/new-space](https://huggingface.co/new-space).
+2. Space Name: `squarefeet-crm` (License: Apache 2.0).
+3. Select SDK: **Docker** -> **Blank**.
+4. Privacy: **Public**.
+5. Connect your GitHub repository or push:
+   ```bash
+   git remote add hf https://huggingface.co/spaces/<your-username>/squarefeet-crm
+   git push hf main
+   ```
+6. Your CRM runs 24/7 at: `https://<your-username>-squarefeet-crm.hf.space`!
+
+---
+
+## 🪂 Option 4: Fly.io (Free with Persistent Volume)
 
 Fly.io provides a free tier that supports persistent disk volumes so your SQLite database is saved even if the server restarts.
 

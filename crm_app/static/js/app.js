@@ -9,12 +9,15 @@ const state = {
   activeTab: "telecalling",
   callStatusFilter: "",
   searchQuery: "",
+  visibleLeadsLimit: 40,
 
   leads: [],
   agents: [],
   followups: [],
   stats: {}
 };
+
+let _searchDebounceTimer = null;
 
 // =============================================================================
 // INITIALIZATION
@@ -25,17 +28,35 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   if (state.token) {
     try {
-      const res = await fetchApi("/api/auth/me");
-      if (res.authenticated && res.user) {
+      // Single-roundtrip auth + data bootstrap
+      let res = null;
+      try {
+        res = await fetchApi("/api/telecalling/bootstrap?with_auth=1");
+      } catch {
+        // Fallback for older servers without /bootstrap
+        const me = await fetchApi("/api/auth/me");
+        if (me.authenticated && me.user) {
+          state.currentUser = me.user;
+          showApp();
+          return;
+        }
+      }
+
+      if (res && res.authenticated && res.user) {
         state.currentUser = res.user;
-        showApp();
+        state.leads = res.leads || [];
+        state.stats = res.stats || {};
+        state.followups = res.followups || [];
+        state.agents = res.agents || [];
+        showApp({ skipFetch: true });
+
         const urlParams = new URLSearchParams(window.location.search);
         const targetTab = urlParams.get("tab");
         if (targetTab) switchTab(targetTab);
         if (urlParams.get("modal") === "call") {
-          setTimeout(() => openUpdateCallModal(state.leads[0]?.id || 1), 300);
+          setTimeout(() => openUpdateCallModal(state.leads[0]?.id || 1), 150);
         } else if (urlParams.get("modal") === "edit") {
-          setTimeout(() => openEditLeadModal(state.leads[0]?.id || 1), 300);
+          setTimeout(() => openEditLeadModal(state.leads[0]?.id || 1), 150);
         }
         return;
       }
@@ -56,7 +77,7 @@ function showLogin() {
   document.getElementById("appContainer").classList.add("hidden");
 }
 
-function showApp() {
+function showApp(options = {}) {
   document.getElementById("loginOverlay").classList.add("hidden");
   document.getElementById("appContainer").classList.remove("hidden");
 
@@ -93,7 +114,13 @@ function showApp() {
     mobCallingLabel.textContent = isAdmin ? "All Leads" : "Queue";
   }
 
-  refreshAllData();
+  if (options.skipFetch) {
+    updateHeaderCounters();
+    populateAgentDropdowns();
+    renderCurrentTab();
+  } else {
+    refreshAllData();
+  }
 }
 
 function setupEventListeners() {
@@ -105,14 +132,22 @@ function setupEventListeners() {
     });
   });
 
+  const handleSearchInput = (value, mirrorId) => {
+    const mirror = document.getElementById(mirrorId);
+    if (mirror) mirror.value = value;
+    clearTimeout(_searchDebounceTimer);
+    _searchDebounceTimer = setTimeout(() => {
+      state.searchQuery = value.toLowerCase().trim();
+      state.visibleLeadsLimit = 40;
+      renderCurrentTab();
+    }, 120);
+  };
+
   // Global search input (Desktop)
   const searchInput = document.getElementById("globalSearchInput");
   if (searchInput) {
     searchInput.addEventListener("input", (e) => {
-      state.searchQuery = e.target.value.toLowerCase().trim();
-      const mobSearch = document.getElementById("mobileSearchInput");
-      if (mobSearch) mobSearch.value = e.target.value;
-      renderCurrentTab();
+      handleSearchInput(e.target.value, "mobileSearchInput");
     });
   }
 
@@ -120,10 +155,7 @@ function setupEventListeners() {
   const mobSearch = document.getElementById("mobileSearchInput");
   if (mobSearch) {
     mobSearch.addEventListener("input", (e) => {
-      state.searchQuery = e.target.value.toLowerCase().trim();
-      const gInput = document.getElementById("globalSearchInput");
-      if (gInput) gInput.value = e.target.value;
-      renderCurrentTab();
+      handleSearchInput(e.target.value, "globalSearchInput");
     });
   }
 
@@ -133,6 +165,7 @@ function setupEventListeners() {
       document.querySelectorAll("#telecallingStatusFilters .pill").forEach(p => p.classList.remove("active"));
       pill.classList.add("active");
       state.callStatusFilter = pill.getAttribute("data-call-status");
+      state.visibleLeadsLimit = 40;
       renderTelecallingQueue();
     });
   });
@@ -276,26 +309,65 @@ async function fetchApi(url, options = {}) {
   return res.json();
 }
 
-async function refreshAllData() {
-  try {
-    const [leads, stats, followups, agents] = await Promise.all([
-      fetchApi("/api/telecalling/leads"),
-      fetchApi("/api/telecalling/stats"),
-      fetchApi("/api/telecalling/followups"),
-      fetchApi("/api/agents")
-    ]);
+let _activeRefreshId = 0;
 
-    state.leads = leads;
-    state.stats = stats;
-    state.followups = followups;
-    state.agents = agents;
+function recalculateLocalDerivedState() {
+  const leads = state.leads || [];
+  state.followups = leads
+    .filter(l => Boolean(l.followup_datetime))
+    .sort((a, b) => String(a.followup_datetime).localeCompare(String(b.followup_datetime)));
+
+  let newCount = 0, connCount = 0, intCount = 0, notIntCount = 0, totalCalls = 0;
+  for (let i = 0; i < leads.length; i++) {
+    const l = leads[i];
+    if (l.status === "New") newCount++;
+    else if (l.status === "Connected") connCount++;
+    else if (l.status === "Interested") intCount++;
+    else if (l.status === "Not Interested") notIntCount++;
+    totalCalls += Number(l.call_count || 0);
+  }
+  state.stats = {
+    total_leads: leads.length,
+    new_leads: newCount,
+    connected_leads: connCount,
+    interested_leads: intCount,
+    not_interested_leads: notIntCount,
+    total_calls: totalCalls,
+    scheduled_followups: state.followups.length
+  };
+}
+
+async function refreshAllData(options = {}) {
+  const refreshId = ++_activeRefreshId;
+  try {
+    let data;
+    try {
+      data = await fetchApi("/api/telecalling/bootstrap");
+    } catch {
+      const [leads, stats, followups, agents] = await Promise.all([
+        fetchApi("/api/telecalling/leads"),
+        fetchApi("/api/telecalling/stats"),
+        fetchApi("/api/telecalling/followups"),
+        fetchApi("/api/agents")
+      ]);
+      data = { leads, stats, followups, agents };
+    }
+
+    if (refreshId !== _activeRefreshId) return;
+
+    state.leads = data.leads || [];
+    state.stats = data.stats || {};
+    state.followups = data.followups || [];
+    state.agents = data.agents || [];
 
     updateHeaderCounters();
     populateAgentDropdowns();
     renderCurrentTab();
   } catch (err) {
     console.error("Failed to load data:", err);
-    showToast("Error loading portal data.", "error");
+    if (!options.silent) {
+      showToast("Error loading portal data.", "error");
+    }
   }
 }
 
@@ -422,7 +494,11 @@ function renderTelecallingQueue() {
     return;
   }
 
-  container.innerHTML = list.map(l => {
+  const totalFiltered = list.length;
+  const displayList = list.slice(0, state.visibleLeadsLimit);
+  const remaining = totalFiltered - displayList.length;
+
+  let html = displayList.map(l => {
     const borderCls = getBorderClass(l.status);
     const cleanTel = cleanPhoneNumber(l.phone);
     const hasFollowup = Boolean(l.followup_datetime);
@@ -514,6 +590,23 @@ function renderTelecallingQueue() {
       </div>
     `;
   }).join("");
+
+  if (remaining > 0) {
+    html += `
+      <div style="text-align: center; padding: 12px 0;">
+        <button type="button" class="btn btn-outline" onclick="loadMoreLeads()">
+          Show More Leads (${remaining} remaining)
+        </button>
+      </div>
+    `;
+  }
+
+  container.innerHTML = html;
+}
+
+function loadMoreLeads() {
+  state.visibleLeadsLimit += 40;
+  renderTelecallingQueue();
 }
 
 function getBorderClass(status) {
@@ -673,6 +766,13 @@ async function handleDeleteLead(leadId, leadName) {
     confirmText: "Yes, Delete Lead",
     isDanger: true,
     onConfirm: async () => {
+      const prevLeads = state.leads.slice();
+      // Optimistic removal for instant 0ms UI response
+      state.leads = state.leads.filter(l => String(l.id) !== String(leadId));
+      recalculateLocalDerivedState();
+      updateHeaderCounters();
+      renderCurrentTab();
+
       try {
         try {
           await fetchApi(`/api/telecalling/leads/${leadId}`, { method: "DELETE" });
@@ -680,8 +780,13 @@ async function handleDeleteLead(leadId, leadName) {
           await fetchApi(`/api/telecalling/leads/${leadId}/delete`, { method: "POST" });
         }
         showToast(`Lead "${displayName}" deleted successfully.`, "success");
-        await refreshAllData();
+        refreshAllData({ silent: true });
       } catch (err) {
+        // Rollback on failure
+        state.leads = prevLeads;
+        recalculateLocalDerivedState();
+        updateHeaderCounters();
+        renderCurrentTab();
         showToast(`Failed to delete lead: ${err.message}`, "error");
       }
     }
@@ -766,6 +871,25 @@ async function handleSaveCallStatus(e) {
     followup = followup.replace("T", " ");
   }
 
+  // Optimistic update for instant UI responsiveness
+  const targetLead = state.leads.find(l => String(l.id) === String(leadId));
+  const snapshot = targetLead ? { ...targetLead } : null;
+  if (targetLead) {
+    targetLead.status = status;
+    targetLead.followup_datetime = followup;
+    targetLead.call_count = (targetLead.call_count || 0) + 1;
+    if (notes) {
+      const nowStr = new Date().toISOString().slice(0, 16).replace("T", " ");
+      targetLead.notes = `[${nowStr} - ${status}]: ${notes}\n${targetLead.notes || ""}`.trim();
+    }
+    recalculateLocalDerivedState();
+    updateHeaderCounters();
+    renderCurrentTab();
+  }
+
+  closeModal("updateCallModal");
+  showToast(`Call status updated to "${status}"!`, "success");
+
   try {
     await fetchApi(`/api/telecalling/leads/${leadId}/call-status`, {
       method: "POST",
@@ -776,25 +900,44 @@ async function handleSaveCallStatus(e) {
         notes
       })
     });
-
-    closeModal("updateCallModal");
-    showToast(`Call status updated to "${status}"!`, "success");
-    await refreshAllData();
+    refreshAllData({ silent: true });
   } catch (err) {
-    showToast(`Error: ${err.message}`, "error");
+    if (targetLead && snapshot) {
+      Object.assign(targetLead, snapshot);
+      recalculateLocalDerivedState();
+      updateHeaderCounters();
+      renderCurrentTab();
+    }
+    showToast(`Error saving update: ${err.message}`, "error");
   }
 }
 
 async function quickUpdateStatus(leadId, status) {
+  const targetLead = state.leads.find(l => String(l.id) === String(leadId));
+  const snapshot = targetLead ? { ...targetLead } : null;
+  if (targetLead) {
+    targetLead.status = status;
+    targetLead.call_count = (targetLead.call_count || 0) + 1;
+    recalculateLocalDerivedState();
+    updateHeaderCounters();
+    renderCurrentTab();
+  }
+  showToast(`Status updated to ${status}`, "success");
+
   try {
     await fetchApi(`/api/telecalling/leads/${leadId}/call-status`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ status })
     });
-    showToast(`Status updated to ${status}`, "success");
-    await refreshAllData();
+    refreshAllData({ silent: true });
   } catch (err) {
+    if (targetLead && snapshot) {
+      Object.assign(targetLead, snapshot);
+      recalculateLocalDerivedState();
+      updateHeaderCounters();
+      renderCurrentTab();
+    }
     showToast(`Failed: ${err.message}`, "error");
   }
 }

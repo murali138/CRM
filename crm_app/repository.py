@@ -5,12 +5,14 @@ one-tap call status tracking, follow-ups, and full CRM operations.
 import os
 import io
 import csv
+import time
 import uuid
 import sqlite3
+import threading
 from typing import Dict, List, Any, Optional
 from datetime import datetime
 
-from .database import get_db, hash_password, get_db_path
+from .database import get_db, hash_password, get_db_path, is_turso_configured, is_test_db
 
 ALL_STAGES = [
     "Discovery",
@@ -35,8 +37,31 @@ def normalize_phone_digits(phone: str) -> str:
     return digits
 
 class CRMRepository:
+    _SESSION_CACHE_TTL = 60.0
+
     def __init__(self, db_path: str = None):
         self.db_path = db_path
+        self._token_cache: Dict[str, tuple] = {}
+        self._cache_lock = threading.Lock()
+
+    def _cache_token(self, token: str, user: Dict[str, Any]) -> None:
+        if not token or not user:
+            return
+        with self._cache_lock:
+            self._token_cache[token.strip()] = (time.monotonic() + self._SESSION_CACHE_TTL, dict(user))
+
+    def _invalidate_token(self, token: str = None, user_id: int = None, clear_non_admin: bool = False) -> None:
+        with self._cache_lock:
+            if token:
+                self._token_cache.pop(token.strip(), None)
+            if user_id is not None:
+                keys = [k for k, (_, u) in self._token_cache.items() if u.get("id") == user_id]
+                for k in keys:
+                    self._token_cache.pop(k, None)
+            if clear_non_admin:
+                keys = [k for k, (_, u) in self._token_cache.items() if u.get("role") != "admin"]
+                for k in keys:
+                    self._token_cache.pop(k, None)
 
     # ==========================================
     # AUTHENTICATION & USERS
@@ -58,15 +83,25 @@ class CRMRepository:
             user = dict(row)
             token = uuid.uuid4().hex
             cursor.execute("INSERT INTO sessions (token, user_id) VALUES (?, ?)", (token, user["id"]))
+            self._cache_token(token, user)
             return {
                 "token": token,
                 "user": user
             }
 
     def get_user_by_token(self, token: str) -> Optional[Dict[str, Any]]:
-        """Retrieve user profile by active session token."""
+        """Retrieve user profile by active session token (with short TTL memory cache)."""
         if not token:
             return None
+        clean_tok = token.strip()
+        now = time.monotonic()
+        with self._cache_lock:
+            cached = self._token_cache.get(clean_tok)
+            if cached and cached[0] > now:
+                return dict(cached[1])
+            elif cached:
+                self._token_cache.pop(clean_tok, None)
+
         with get_db(self.db_path) as conn:
             cursor = conn.cursor()
             cursor.execute("""
@@ -74,17 +109,23 @@ class CRMRepository:
                 FROM sessions s
                 JOIN users u ON s.user_id = u.id
                 WHERE s.token = ?
-            """, (token.strip(),))
+            """, (clean_tok,))
             row = cursor.fetchone()
-            return dict(row) if row else None
+            if row:
+                user = dict(row)
+                self._cache_token(clean_tok, user)
+                return dict(user)
+            return None
 
     def logout_user(self, token: str) -> bool:
         """Invalidate session token."""
         if not token:
             return False
+        clean_tok = token.strip()
+        self._invalidate_token(token=clean_tok)
         with get_db(self.db_path) as conn:
             cursor = conn.cursor()
-            cursor.execute("DELETE FROM sessions WHERE token = ?", (token.strip(),))
+            cursor.execute("DELETE FROM sessions WHERE token = ?", (clean_tok,))
             return cursor.rowcount > 0
 
     def list_agents(self) -> List[Dict[str, Any]]:
@@ -124,11 +165,20 @@ class CRMRepository:
             row = cursor.fetchone()
             if not row or row["role"] != "agent":
                 return False
-            cursor.execute("UPDATE leads SET assigned_agent_id = NULL WHERE assigned_agent_id = ?", (aid,))
-            cursor.execute("DELETE FROM sessions WHERE user_id = ?", (aid,))
-            cursor.execute("DELETE FROM users WHERE id = ?", (aid,))
-            ok = cursor.rowcount > 0
+            if hasattr(conn, "execute_batch"):
+                conn.execute_batch([
+                    ("UPDATE leads SET assigned_agent_id = NULL WHERE assigned_agent_id = ?", (aid,)),
+                    ("DELETE FROM sessions WHERE user_id = ?", (aid,)),
+                    ("DELETE FROM users WHERE id = ?", (aid,)),
+                ])
+                ok = True
+            else:
+                cursor.execute("UPDATE leads SET assigned_agent_id = NULL WHERE assigned_agent_id = ?", (aid,))
+                cursor.execute("DELETE FROM sessions WHERE user_id = ?", (aid,))
+                cursor.execute("DELETE FROM users WHERE id = ?", (aid,))
+                ok = cursor.rowcount > 0
         if ok:
+            self._invalidate_token(user_id=aid)
             self.save_local_backup()
         return ok
 
@@ -212,12 +262,8 @@ class CRMRepository:
             name = data.get("name", "").strip()
             phone = data.get("phone", "").strip()
             email = data.get("email", "").strip()
-
-            # DUPLICATE CHECK: Prevent creating a duplicate lead
-            dup = self.find_duplicate_lead(phone=phone, email=email, conn=conn)
-            if dup:
-                dup_phone = dup.get("phone") or "N/A"
-                raise ValueError(f"Duplicate lead detected: A lead with this mobile number/email already exists (Lead #{dup['id']}: '{dup['name']}', Phone: {dup_phone}).")
+            clean_phone = normalize_phone_digits(phone)
+            clean_email = email.lower() if email else ""
 
             company = data.get("company", "").strip()
             assigned_agent_id = data.get("assigned_agent_id")
@@ -229,12 +275,47 @@ class CRMRepository:
             else:
                 assigned_agent_id = None
 
-            # AUTO-ASSIGNMENT: If not manually assigned, auto-assign to the agent with fewest leads
             auto_assigned = False
-            if not assigned_agent_id:
-                assigned_agent_id = self.get_next_auto_assigned_agent_id(conn=conn)
-                if assigned_agent_id:
+            ag_name = ""
+
+            if hasattr(conn, "execute_batch"):
+                queries = [("SELECT id, name, phone, email, status, assigned_agent_id FROM leads", None)]
+                if not assigned_agent_id:
+                    queries.append((
+                        """SELECT u.id, u.full_name, COUNT(l.id) as lead_count
+                           FROM users u
+                           LEFT JOIN leads l ON l.assigned_agent_id = u.id
+                           WHERE u.role = 'agent'
+                           GROUP BY u.id
+                           ORDER BY lead_count ASC, u.id ASC
+                           LIMIT 1""",
+                        None
+                    ))
+                batch_res = conn.execute_batch(queries)
+                if clean_phone or clean_email:
+                    for r in batch_res[0]:
+                        if clean_phone and normalize_phone_digits(r.get("phone", "")) == clean_phone:
+                            dup_phone = r.get("phone") or "N/A"
+                            raise ValueError(f"Duplicate lead detected: A lead with this mobile number/email already exists (Lead #{r['id']}: '{r['name']}', Phone: {dup_phone}).")
+                        if clean_email and r.get("email") and r["email"].strip().lower() == clean_email:
+                            dup_phone = r.get("phone") or "N/A"
+                            raise ValueError(f"Duplicate lead detected: A lead with this mobile number/email already exists (Lead #{r['id']}: '{r['name']}', Phone: {dup_phone}).")
+                if not assigned_agent_id and len(batch_res) > 1 and batch_res[1]:
+                    assigned_agent_id = batch_res[1][0]["id"]
+                    ag_name = batch_res[1][0]["full_name"] or f"Agent #{assigned_agent_id}"
                     auto_assigned = True
+            else:
+                # DUPLICATE CHECK: Prevent creating a duplicate lead
+                dup = self.find_duplicate_lead(phone=phone, email=email, conn=conn)
+                if dup:
+                    dup_phone = dup.get("phone") or "N/A"
+                    raise ValueError(f"Duplicate lead detected: A lead with this mobile number/email already exists (Lead #{dup['id']}: '{dup['name']}', Phone: {dup_phone}).")
+
+                # AUTO-ASSIGNMENT: If not manually assigned, auto-assign to the agent with fewest leads
+                if not assigned_agent_id:
+                    assigned_agent_id = self.get_next_auto_assigned_agent_id(conn=conn)
+                    if assigned_agent_id:
+                        auto_assigned = True
 
             status = data.get("status", "New")
             followup_datetime = data.get("followup_datetime", "").strip()
@@ -248,12 +329,13 @@ class CRMRepository:
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (name, phone, email, company, assigned_agent_id, status, followup_datetime, notes, source, priority, value))
             lid = cursor.lastrowid
-            
+
             # Log initial activity
             if auto_assigned and assigned_agent_id:
-                cursor.execute("SELECT full_name FROM users WHERE id = ?", (assigned_agent_id,))
-                ag_row = cursor.fetchone()
-                ag_name = ag_row["full_name"] if ag_row else f"Agent #{assigned_agent_id}"
+                if not ag_name:
+                    cursor.execute("SELECT full_name FROM users WHERE id = ?", (assigned_agent_id,))
+                    ag_row = cursor.fetchone()
+                    ag_name = ag_row["full_name"] if ag_row else f"Agent #{assigned_agent_id}"
                 self.log_activity("lead", lid, "note", f"Lead entered: {name} (Auto-assigned to {ag_name})", conn=conn)
             else:
                 self.log_activity("lead", lid, "note", f"Lead entered: {name} (Phone: {phone})", conn=conn)
@@ -334,36 +416,60 @@ class CRMRepository:
             else:
                 updated_notes = existing_notes
 
-            cursor.execute("""
-                UPDATE leads
-                SET status = ?, 
-                    followup_datetime = ?, 
-                    notes = ?, 
-                    call_count = ?, 
-                    last_called_at = CURRENT_TIMESTAMP,
-                    updated_at = CURRENT_TIMESTAMP
-                WHERE id = ?
-            """, (status, followup_datetime.strip(), updated_notes, new_count, lead_id))
-
-            # Record touchpoint in activities table
+            clean_followup = followup_datetime.strip()
+            clean_notes = notes.strip()
             activity_summary = f"Call completed: {status}"
-            if followup_datetime.strip():
-                activity_summary += f" (Follow-up: {followup_datetime.strip()})"
-            self.log_activity("lead", lead_id, "call", activity_summary, notes.strip(), conn=conn)
+            if clean_followup:
+                activity_summary += f" (Follow-up: {clean_followup})"
 
-            # If follow-up is scheduled, create or update task
-            if followup_datetime.strip():
-                due_date = followup_datetime.strip().split(" ")[0].split("T")[0]
+            if hasattr(conn, "execute_batch"):
+                batch = [
+                    (
+                        """UPDATE leads
+                           SET status = ?, followup_datetime = ?, notes = ?, call_count = ?,
+                               last_called_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+                           WHERE id = ?""",
+                        (status, clean_followup, updated_notes, new_count, lead_id)
+                    ),
+                    (
+                        "INSERT INTO activities (entity_type, entity_id, activity_type, summary, details) VALUES (?, ?, ?, ?, ?)",
+                        ("lead", lead_id, "call", activity_summary, clean_notes)
+                    )
+                ]
+                if clean_followup:
+                    due_date = clean_followup.split(" ")[0].split("T")[0]
+                    batch.append((
+                        """INSERT INTO tasks (title, due_date, priority, status, entity_type, entity_id, notes)
+                           VALUES (?, ?, 'High', 'Pending', 'lead', ?, ?)""",
+                        (f"Follow-up call with {lead_name}", due_date, lead_id, f"Scheduled for {clean_followup}: {clean_notes}")
+                    ))
+                conn.execute_batch(batch)
+            else:
                 cursor.execute("""
-                    INSERT INTO tasks (title, due_date, priority, status, entity_type, entity_id, notes)
-                    VALUES (?, ?, 'High', 'Pending', 'lead', ?, ?)
-                """, (f"Follow-up call with {lead_name}", due_date, lead_id, f"Scheduled for {followup_datetime.strip()}: {notes.strip()}"))
+                    UPDATE leads
+                    SET status = ?, 
+                        followup_datetime = ?, 
+                        notes = ?, 
+                        call_count = ?, 
+                        last_called_at = CURRENT_TIMESTAMP,
+                        updated_at = CURRENT_TIMESTAMP
+                    WHERE id = ?
+                """, (status, clean_followup, updated_notes, new_count, lead_id))
+
+                self.log_activity("lead", lead_id, "call", activity_summary, clean_notes, conn=conn)
+
+                if clean_followup:
+                    due_date = clean_followup.split(" ")[0].split("T")[0]
+                    cursor.execute("""
+                        INSERT INTO tasks (title, due_date, priority, status, entity_type, entity_id, notes)
+                        VALUES (?, ?, 'High', 'Pending', 'lead', ?, ?)
+                    """, (f"Follow-up call with {lead_name}", due_date, lead_id, f"Scheduled for {clean_followup}: {clean_notes}"))
 
             self.save_local_backup()
             return {
                 "lead_id": lead_id,
                 "status": status,
-                "followup_datetime": followup_datetime.strip(),
+                "followup_datetime": clean_followup,
                 "call_count": new_count
             }
 
@@ -448,11 +554,21 @@ class CRMRepository:
         except (ValueError, TypeError):
             return False
         with get_db(self.db_path) as conn:
-            cursor = conn.cursor()
-            cursor.execute("DELETE FROM activities WHERE entity_type = 'lead' AND entity_id = ?", (lid,))
-            cursor.execute("DELETE FROM tasks WHERE entity_type = 'lead' AND entity_id = ?", (lid,))
-            cursor.execute("DELETE FROM leads WHERE id = ?", (lid,))
-            ok = cursor.rowcount > 0
+            if hasattr(conn, "execute_pipeline"):
+                from .turso_db import to_hrana_arg
+                arg = [to_hrana_arg(lid)]
+                results = conn.execute_pipeline([
+                    {"sql": "DELETE FROM activities WHERE entity_type = 'lead' AND entity_id = ?", "args": arg},
+                    {"sql": "DELETE FROM tasks WHERE entity_type = 'lead' AND entity_id = ?", "args": arg},
+                    {"sql": "DELETE FROM leads WHERE id = ?", "args": arg},
+                ])
+                ok = results[2].get("affected_row_count", 0) > 0
+            else:
+                cursor = conn.cursor()
+                cursor.execute("DELETE FROM activities WHERE entity_type = 'lead' AND entity_id = ?", (lid,))
+                cursor.execute("DELETE FROM tasks WHERE entity_type = 'lead' AND entity_id = ?", (lid,))
+                cursor.execute("DELETE FROM leads WHERE id = ?", (lid,))
+                ok = cursor.rowcount > 0
         if ok:
             self.save_local_backup()
         return ok
@@ -462,11 +578,19 @@ class CRMRepository:
         Updates the local backup file to reflect zero leads.
         """
         with get_db(self.db_path) as conn:
-            cursor = conn.cursor()
-            cursor.execute("DELETE FROM activities WHERE entity_type = 'lead'")
-            cursor.execute("DELETE FROM tasks WHERE entity_type = 'lead'")
-            cursor.execute("DELETE FROM leads")
-            deleted_count = cursor.rowcount
+            if hasattr(conn, "execute_pipeline"):
+                results = conn.execute_pipeline([
+                    {"sql": "DELETE FROM activities WHERE entity_type = 'lead'", "args": []},
+                    {"sql": "DELETE FROM tasks WHERE entity_type = 'lead'", "args": []},
+                    {"sql": "DELETE FROM leads", "args": []},
+                ])
+                deleted_count = results[2].get("affected_row_count", 0)
+            else:
+                cursor = conn.cursor()
+                cursor.execute("DELETE FROM activities WHERE entity_type = 'lead'")
+                cursor.execute("DELETE FROM tasks WHERE entity_type = 'lead'")
+                cursor.execute("DELETE FROM leads")
+                deleted_count = cursor.rowcount
         self.save_local_backup()
         return deleted_count
 
@@ -477,25 +601,45 @@ class CRMRepository:
         """
         counts = {}
         with get_db(self.db_path) as conn:
-            cursor = conn.cursor()
-            cursor.execute("DELETE FROM activities")
-            counts["activities"] = cursor.rowcount
-            cursor.execute("DELETE FROM tasks")
-            counts["tasks"] = cursor.rowcount
-            cursor.execute("DELETE FROM deals")
-            counts["deals"] = cursor.rowcount
-            cursor.execute("DELETE FROM contacts")
-            counts["contacts"] = cursor.rowcount
-            cursor.execute("DELETE FROM companies")
-            counts["companies"] = cursor.rowcount
-            cursor.execute("DELETE FROM leads")
-            counts["leads"] = cursor.rowcount
-            # Invalidate agent login sessions
-            cursor.execute("DELETE FROM sessions WHERE user_id NOT IN (SELECT id FROM users WHERE role = 'admin')")
-            # Delete all telecalling agent accounts
-            cursor.execute("DELETE FROM users WHERE role != 'admin'")
-            counts["agents"] = cursor.rowcount
+            if hasattr(conn, "execute_pipeline"):
+                results = conn.execute_pipeline([
+                    {"sql": "DELETE FROM activities", "args": []},
+                    {"sql": "DELETE FROM tasks", "args": []},
+                    {"sql": "DELETE FROM deals", "args": []},
+                    {"sql": "DELETE FROM contacts", "args": []},
+                    {"sql": "DELETE FROM companies", "args": []},
+                    {"sql": "DELETE FROM leads", "args": []},
+                    {"sql": "DELETE FROM sessions WHERE user_id NOT IN (SELECT id FROM users WHERE role = 'admin')", "args": []},
+                    {"sql": "DELETE FROM users WHERE role != 'admin'", "args": []},
+                ])
+                counts["activities"] = results[0].get("affected_row_count", 0)
+                counts["tasks"] = results[1].get("affected_row_count", 0)
+                counts["deals"] = results[2].get("affected_row_count", 0)
+                counts["contacts"] = results[3].get("affected_row_count", 0)
+                counts["companies"] = results[4].get("affected_row_count", 0)
+                counts["leads"] = results[5].get("affected_row_count", 0)
+                counts["agents"] = results[7].get("affected_row_count", 0)
+            else:
+                cursor = conn.cursor()
+                cursor.execute("DELETE FROM activities")
+                counts["activities"] = cursor.rowcount
+                cursor.execute("DELETE FROM tasks")
+                counts["tasks"] = cursor.rowcount
+                cursor.execute("DELETE FROM deals")
+                counts["deals"] = cursor.rowcount
+                cursor.execute("DELETE FROM contacts")
+                counts["contacts"] = cursor.rowcount
+                cursor.execute("DELETE FROM companies")
+                counts["companies"] = cursor.rowcount
+                cursor.execute("DELETE FROM leads")
+                counts["leads"] = cursor.rowcount
+                # Invalidate agent login sessions
+                cursor.execute("DELETE FROM sessions WHERE user_id NOT IN (SELECT id FROM users WHERE role = 'admin')")
+                # Delete all telecalling agent accounts
+                cursor.execute("DELETE FROM users WHERE role != 'admin'")
+                counts["agents"] = cursor.rowcount
 
+        self._invalidate_token(clear_non_admin=True)
         self.save_local_backup()
         return counts
 
@@ -562,7 +706,7 @@ class CRMRepository:
     # TELECALLING METRICS & FOLLOW-UPS
     # ==========================================
     def get_telecalling_stats(self, agent_id: int = None) -> Dict[str, Any]:
-        """Aggregate stats for telecalling dashboard."""
+        """Aggregate stats for telecalling dashboard in a single SQL query."""
         with get_db(self.db_path) as conn:
             cursor = conn.cursor()
             where = ""
@@ -571,39 +715,91 @@ class CRMRepository:
                 where = " WHERE assigned_agent_id = ?"
                 params.append(agent_id)
 
-            cursor.execute(f"SELECT COUNT(*) FROM leads {where}", params)
-            total_leads = cursor.fetchone()[0]
-
-            cursor.execute(f"SELECT COUNT(*) FROM leads {where} {'AND' if where else 'WHERE'} status = 'New'", params)
-            new_leads = cursor.fetchone()[0]
-
-            cursor.execute(f"SELECT COUNT(*) FROM leads {where} {'AND' if where else 'WHERE'} status = 'Connected'", params)
-            connected_leads = cursor.fetchone()[0]
-
-            cursor.execute(f"SELECT COUNT(*) FROM leads {where} {'AND' if where else 'WHERE'} status = 'Interested'", params)
-            interested_leads = cursor.fetchone()[0]
-
-            cursor.execute(f"SELECT COUNT(*) FROM leads {where} {'AND' if where else 'WHERE'} status = 'Not Interested'", params)
-            not_interested_leads = cursor.fetchone()[0]
-
-            cursor.execute(f"SELECT COALESCE(SUM(call_count), 0) FROM leads {where}", params)
-            total_calls = cursor.fetchone()[0]
-
             cursor.execute(f"""
-                SELECT COUNT(*) FROM leads 
-                {where} {'AND' if where else 'WHERE'} followup_datetime != '' AND followup_datetime IS NOT NULL
+                SELECT
+                    COUNT(*) as total_leads,
+                    COALESCE(SUM(CASE WHEN status = 'New' THEN 1 ELSE 0 END), 0) as new_leads,
+                    COALESCE(SUM(CASE WHEN status = 'Connected' THEN 1 ELSE 0 END), 0) as connected_leads,
+                    COALESCE(SUM(CASE WHEN status = 'Interested' THEN 1 ELSE 0 END), 0) as interested_leads,
+                    COALESCE(SUM(CASE WHEN status = 'Not Interested' THEN 1 ELSE 0 END), 0) as not_interested_leads,
+                    COALESCE(SUM(call_count), 0) as total_calls,
+                    COALESCE(SUM(CASE WHEN followup_datetime != '' AND followup_datetime IS NOT NULL THEN 1 ELSE 0 END), 0) as scheduled_followups
+                FROM leads {where}
             """, params)
-            scheduled_followups = cursor.fetchone()[0]
-
+            row = cursor.fetchone()
             return {
-                "total_leads": total_leads,
-                "new_leads": new_leads,
-                "connected_leads": connected_leads,
-                "interested_leads": interested_leads,
-                "not_interested_leads": not_interested_leads,
-                "total_calls": total_calls,
-                "scheduled_followups": scheduled_followups
+                "total_leads": row["total_leads"] or 0,
+                "new_leads": row["new_leads"] or 0,
+                "connected_leads": row["connected_leads"] or 0,
+                "interested_leads": row["interested_leads"] or 0,
+                "not_interested_leads": row["not_interested_leads"] or 0,
+                "total_calls": row["total_calls"] or 0,
+                "scheduled_followups": row["scheduled_followups"] or 0,
             }
+
+    def get_telecalling_bootstrap(self, agent_id: int = None, include_agents: bool = True) -> Dict[str, Any]:
+        """Fetch leads, derived follow-ups, derived stats, and agents in a single DB roundtrip."""
+        leads_sql = """
+            SELECT l.*,
+                   u.full_name as assigned_agent_name,
+                   u.username as assigned_agent_username
+            FROM leads l
+            LEFT JOIN users u ON l.assigned_agent_id = u.id
+        """
+        leads_params: List[Any] = []
+        if agent_id is not None:
+            leads_sql += " WHERE l.assigned_agent_id = ?"
+            leads_params.append(agent_id)
+        leads_sql += " ORDER BY l.created_at DESC"
+
+        agents_sql = """
+            SELECT u.id, u.username, u.full_name, u.role, u.created_at,
+                   (SELECT COUNT(*) FROM leads WHERE assigned_agent_id = u.id) as assigned_leads_count,
+                   (SELECT COUNT(*) FROM leads WHERE assigned_agent_id = u.id AND status = 'Interested') as interested_count,
+                   (SELECT COALESCE(SUM(call_count), 0) FROM leads WHERE assigned_agent_id = u.id) as total_calls_made
+            FROM users u
+            WHERE u.role = 'agent'
+            ORDER BY u.full_name ASC
+        """
+
+        with get_db(self.db_path) as conn:
+            if hasattr(conn, "execute_batch"):
+                queries = [(leads_sql, leads_params)]
+                if include_agents:
+                    queries.append((agents_sql, None))
+                batch = conn.execute_batch(queries)
+                leads = [dict(r) for r in batch[0]]
+                agents = [dict(r) for r in batch[1]] if include_agents and len(batch) > 1 else []
+            else:
+                cursor = conn.cursor()
+                cursor.execute(leads_sql, leads_params)
+                leads = [dict(r) for r in cursor.fetchall()]
+                if include_agents:
+                    cursor.execute(agents_sql)
+                    agents = [dict(r) for r in cursor.fetchall()]
+                else:
+                    agents = []
+
+        followups = sorted(
+            [l for l in leads if l.get("followup_datetime")],
+            key=lambda x: x["followup_datetime"]
+        )
+        stats = {
+            "total_leads": len(leads),
+            "new_leads": sum(1 for l in leads if l.get("status") == "New"),
+            "connected_leads": sum(1 for l in leads if l.get("status") == "Connected"),
+            "interested_leads": sum(1 for l in leads if l.get("status") == "Interested"),
+            "not_interested_leads": sum(1 for l in leads if l.get("status") == "Not Interested"),
+            "total_calls": sum(int(l.get("call_count") or 0) for l in leads),
+            "scheduled_followups": len(followups),
+        }
+
+        return {
+            "leads": leads,
+            "stats": stats,
+            "followups": followups,
+            "agents": agents,
+        }
 
     # ==========================================
     # COMPANIES
@@ -1181,7 +1377,10 @@ class CRMRepository:
         return output.getvalue()
 
     def save_local_backup(self) -> str:
-        """Auto-save current leads to a local CSV backup file on disk."""
+        """Auto-save current leads to a local CSV backup file on disk when using local SQLite."""
+        # Skip redundant remote SELECT roundtrips when persisted in Turso Cloud
+        if is_turso_configured() and not is_test_db(self.db_path):
+            return ""
         try:
             db_path = self.db_path or get_db_path()
             backup_dir = os.path.dirname(db_path)
@@ -1222,22 +1421,13 @@ class CRMRepository:
         return output.getvalue()
 
     def import_leads_csv(self, csv_content: str, default_agent_id: int = None) -> Dict[str, Any]:
-        """Import leads from CSV/Excel text with header auto-matching and agent auto-assignment."""
+        """Import leads from CSV/Excel text with batch duplicate matching and agent auto-assignment."""
         if not csv_content or not csv_content.strip():
             return {"success": False, "imported": 0, "skipped": 0, "errors": ["Uploaded file is empty."]}
 
         # Strip UTF-8 BOM if present
         if csv_content.startswith("\ufeff"):
             csv_content = csv_content[1:]
-
-        # Map agent usernames and full names for assignment matching
-        agents = self.list_agents()
-        agent_map = {}
-        for a in agents:
-            if a.get("username"):
-                agent_map[a["username"].lower()] = a["id"]
-            if a.get("full_name"):
-                agent_map[a["full_name"].lower()] = a["id"]
 
         reader = csv.reader(io.StringIO(csv_content))
         try:
@@ -1276,6 +1466,57 @@ class CRMRepository:
         seen_emails = set()
 
         with get_db(self.db_path) as conn:
+            # Pre-load existing leads & agents once instead of querying per row
+            existing_leads_sql = "SELECT id, name, phone, email FROM leads"
+            agents_sql = """
+                SELECT u.id, u.username, u.full_name, COUNT(l.id) as lead_count
+                FROM users u
+                LEFT JOIN leads l ON l.assigned_agent_id = u.id
+                WHERE u.role = 'agent'
+                GROUP BY u.id
+                ORDER BY lead_count ASC, u.id ASC
+            """
+            if hasattr(conn, "execute_batch"):
+                existing_rows, agent_rows = conn.execute_batch([
+                    (existing_leads_sql, None),
+                    (agents_sql, None),
+                ])
+            else:
+                cur = conn.cursor()
+                cur.execute(existing_leads_sql)
+                existing_rows = cur.fetchall()
+                cur.execute(agents_sql)
+                agent_rows = cur.fetchall()
+
+            existing_phones: Dict[str, Dict[str, Any]] = {}
+            existing_emails: Dict[str, Dict[str, Any]] = {}
+            for r in existing_rows:
+                rd = dict(r)
+                np = normalize_phone_digits(rd.get("phone", ""))
+                if np and np not in existing_phones:
+                    existing_phones[np] = rd
+                ne = (rd.get("email") or "").strip().lower()
+                if ne and ne not in existing_emails:
+                    existing_emails[ne] = rd
+
+            agent_map: Dict[str, int] = {}
+            agent_load: List[List[int]] = []  # [count, agent_id]
+            for a in agent_rows:
+                ad = dict(a)
+                if ad.get("username"):
+                    agent_map[ad["username"].lower()] = ad["id"]
+                if ad.get("full_name"):
+                    agent_map[ad["full_name"].lower()] = ad["id"]
+                agent_load.append([ad.get("lead_count") or 0, ad["id"]])
+
+            def pick_next_agent() -> Optional[int]:
+                if not agent_load:
+                    return None
+                agent_load.sort(key=lambda item: (item[0], item[1]))
+                agent_load[0][0] += 1
+                return agent_load[0][1]
+
+            insert_params = []
             for row_num, row in enumerate(rows[1:], start=2):
                 if not any(cell.strip() for cell in row):
                     continue  # Skip blank row
@@ -1302,11 +1543,12 @@ class CRMRepository:
                 if not name:
                     name = f"Inquiry {phone}"
 
-                # DUPLICATE CHECK: Avoid duplicates based on phone and email
                 norm_phone = normalize_phone_digits(phone)
                 norm_email = email.strip().lower() if email else ""
 
-                dup = self.find_duplicate_lead(phone=phone, email=email, conn=conn)
+                dup = (existing_phones.get(norm_phone) if norm_phone else None) or (
+                    existing_emails.get(norm_email) if norm_email else None
+                )
                 if dup:
                     skipped_count += 1
                     duplicate_count += 1
@@ -1325,7 +1567,6 @@ class CRMRepository:
                 if norm_email:
                     seen_emails.add(norm_email)
 
-                # Normalize status
                 s_lower = status_raw.lower()
                 if "interest" in s_lower and "not" not in s_lower:
                     status = "Interested"
@@ -1336,39 +1577,40 @@ class CRMRepository:
                 else:
                     status = "New"
 
-                # Normalize priority
                 p_cap = priority_raw.capitalize()
                 if p_cap not in ("High", "Medium", "Low"):
                     p_cap = "Medium"
 
-                # Match or auto-assign agent
                 assigned_agent_id = None
                 if agent_raw:
                     assigned_agent_id = agent_map.get(agent_raw.lower())
                 if not assigned_agent_id:
                     assigned_agent_id = default_agent_id
                 if not assigned_agent_id:
-                    assigned_agent_id = self.get_next_auto_assigned_agent_id(conn=conn)
+                    assigned_agent_id = pick_next_agent()
 
-                try:
-                    cursor = conn.cursor()
-                    cursor.execute("""
-                        INSERT INTO leads (
-                            name, phone, email, company, assigned_agent_id,
-                            status, followup_datetime, notes, call_count, last_called_at,
-                            source, priority, value, score
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """, (
-                        name, phone, email, property_inquiry, assigned_agent_id,
-                        status, followup, notes, 0, None,
-                        source, p_cap, 0.0, 50
-                    ))
-                    lid = cursor.lastrowid
-                    self.log_activity("lead", lid, "note", f"Lead imported from Excel/CSV: {name} ({phone})", conn=conn)
-                    imported_count += 1
-                except Exception as e:
-                    skipped_count += 1
-                    errors.append(f"Row {row_num}: {str(e)}")
+                insert_params.append((
+                    name, phone, email, property_inquiry, assigned_agent_id,
+                    status, followup, notes, 0, None,
+                    source, p_cap, 0.0, 50
+                ))
+
+            if insert_params:
+                insert_sql = """
+                    INSERT INTO leads (
+                        name, phone, email, company, assigned_agent_id,
+                        status, followup_datetime, notes, call_count, last_called_at,
+                        source, priority, value, score
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """
+                cursor = conn.cursor()
+                cursor.executemany(insert_sql, insert_params)
+                imported_count = len(insert_params)
+                self.log_activity(
+                    "lead", 0, "note",
+                    f"Bulk CSV import: {imported_count} lead(s) added",
+                    conn=conn
+                )
 
         if imported_count > 0:
             self.save_local_backup()

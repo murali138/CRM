@@ -4,7 +4,9 @@ Supports Authentication, Lead Assignment, One-Tap Calling status, and Follow-up 
 """
 import os
 import sys
+import gzip
 import json
+import mimetypes
 import urllib.parse
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from typing import Dict, Any, Optional
@@ -16,11 +18,16 @@ from .repository import CRMRepository
 STATIC_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "static"))
 SimpleHTTPRequestHandler.extensions_map['.apk'] = 'application/vnd.android.package-archive'
 
+
 class CRMRequestHandler(SimpleHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
     repo: CRMRepository = None
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=STATIC_DIR, **kwargs)
+
+    def _accepts_gzip(self) -> bool:
+        return "gzip" in (self.headers.get("Accept-Encoding") or "").lower()
 
     def _get_current_user(self) -> Optional[Dict[str, Any]]:
         """Extract user from Authorization header or query parameter."""
@@ -37,29 +44,61 @@ class CRMRequestHandler(SimpleHTTPRequestHandler):
             return self.repo.get_user_by_token(token)
         return None
 
-    def _send_json(self, status: int, data: Any):
-        body = json.dumps(data, default=str).encode("utf-8")
+    def _send_bytes(self, status: int, content_type: str, body: bytes, extra_headers: Optional[Dict[str, str]] = None):
+        use_gzip = len(body) > 512 and self._accepts_gzip()
+        payload = gzip.compress(body, compresslevel=5) if use_gzip else body
+
         self.send_response(status)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Content-Type", content_type)
+        if use_gzip:
+            self.send_header("Content-Encoding", "gzip")
+            self.send_header("Vary", "Accept-Encoding")
+        self.send_header("Content-Length", str(len(payload)))
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+        if extra_headers:
+            for k, v in extra_headers.items():
+                self.send_header(k, v)
         self.end_headers()
-        self.wfile.write(body)
+        self.wfile.write(payload)
+
+    def _send_json(self, status: int, data: Any):
+        body = json.dumps(data, default=str, separators=(",", ":")).encode("utf-8")
+        self._send_bytes(status, "application/json; charset=utf-8", body, {"Cache-Control": "no-store"})
 
     def _send_error_json(self, status: int, message: str):
         self._send_json(status, {"error": message, "success": False})
 
     def _send_csv(self, filename: str, csv_content: str):
         body = csv_content.encode("utf-8")
-        self.send_response(200)
-        self.send_header("Content-Type", "text/csv; charset=utf-8")
-        self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.end_headers()
-        self.wfile.write(body)
+        self._send_bytes(
+            200,
+            "text/csv; charset=utf-8",
+            body,
+            {"Content-Disposition": f'attachment; filename="{filename}"'}
+        )
+
+    def _serve_static_fast(self, path: str):
+        """Serve static HTML/CSS/JS with gzip compression and optimal cache headers."""
+        rel_path = self.path.split("?", 1)[0].lstrip("/")
+        file_path = os.path.abspath(os.path.join(STATIC_DIR, rel_path))
+        if not file_path.startswith(STATIC_DIR) or not os.path.isfile(file_path):
+            return super().do_GET()
+
+        ext = os.path.splitext(file_path)[1].lower()
+        if ext in (".html", ".css", ".js", ".svg"):
+            ctype, _ = mimetypes.guess_type(file_path)
+            if not ctype:
+                ctype = "application/octet-stream"
+            if ext in (".html", ".css", ".js"):
+                ctype = f"{ctype}; charset=utf-8"
+            cache_hdr = "no-cache" if ext == ".html" else "public, max-age=3600"
+            with open(file_path, "rb") as f:
+                data = f.read()
+            return self._send_bytes(200, ctype, data, {"Cache-Control": cache_hdr})
+
+        return super().do_GET()
 
     def _read_json_body(self) -> Dict[str, Any]:
         content_len = int(self.headers.get("Content-Length", 0))
@@ -73,6 +112,7 @@ class CRMRequestHandler(SimpleHTTPRequestHandler):
 
     def do_OPTIONS(self):
         self.send_response(200)
+        self.send_header("Content-Length", "0")
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
@@ -94,23 +134,39 @@ class CRMRequestHandler(SimpleHTTPRequestHandler):
                     if os.path.exists(os.path.join(STATIC_DIR, apk_name)):
                         self.path = "/" + apk_name
                         break
-            local_path = os.path.join(STATIC_DIR, self.path.lstrip("/"))
-            if not os.path.exists(local_path) and "." not in path:
+            local_path = os.path.join(STATIC_DIR, self.path.split("?", 1)[0].lstrip("/"))
+            if (not os.path.exists(local_path) or os.path.isdir(local_path)) and "." not in path:
                 self.path = "/index.html"
-            return super().do_GET()
+            return self._serve_static_fast(path)
 
         try:
-            current_user = self._get_current_user()
-
-            # HEALTHCHECK (For Docker & Cloud Platforms)
+            # HEALTHCHECK (For Docker & Cloud Platforms - skip auth DB check)
             if path in ("/api/health", "/health"):
                 return self._send_json(200, {"status": "ok", "service": "squarefeet-crm"})
+
+            current_user = self._get_current_user()
 
             # AUTH: Check current user session
             if path == "/api/auth/me":
                 if not current_user:
                     return self._send_json(200, {"authenticated": False, "user": None})
                 return self._send_json(200, {"authenticated": True, "user": current_user})
+
+            # TELECALLING: Combined single-roundtrip bootstrap
+            if path == "/api/telecalling/bootstrap":
+                if q.get("with_auth") == "1" and not current_user:
+                    return self._send_json(200, {"authenticated": False, "user": None})
+                agent_id = None
+                include_agents = True
+                if current_user and current_user.get("role") == "agent":
+                    agent_id = current_user["id"]
+                    include_agents = False
+                elif q.get("agent_id"):
+                    agent_id = int(q["agent_id"])
+                data = self.repo.get_telecalling_bootstrap(agent_id=agent_id, include_agents=include_agents)
+                data["authenticated"] = bool(current_user)
+                data["user"] = current_user
+                return self._send_json(200, data)
 
             # AGENTS LIST
             if path == "/api/agents":
